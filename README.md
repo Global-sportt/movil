@@ -1,0 +1,117 @@
+# Global Sport · móvil
+
+Aplicación para Android e iOS. Identificador provisional `com.globalsport.movil`.
+El primer flujo cubre inicio de sesión por correo, recuperación de contraseña,
+elección de ubicación y consulta inicial de sedes. Los perfiles de gestión
+tienen una pantalla de acceso propia que remite al portal web.
+
+## Requisitos
+
+- Flutter estable **3.50.4**, Dart **3.14.4**. Usa la versión de `.fvmrc` con FVM
+  o agrega el directorio `bin` de ese SDK al PATH.
+- Android SDK 36, JDK 21, un dispositivo o un emulador con Google APIs.
+- Para iOS necesitas macOS, Xcode y un simulador. Las pruebas en un teléfono
+  físico requieren configurar la firma del equipo en Xcode.
+
+```sh
+flutter doctor -v
+flutter pub get --enforce-lockfile
+flutter devices
+```
+
+## Ejecución
+
+En VS Code selecciona **Global Sport · Pruebas** o **Global Sport · Desarrollo Android** en Ejecutar y depurar.
+
+Usa el identificador que muestre `flutter devices`. En Android, si el SDK se
+instaló en D en Windows, puedes ejecutar primero en PowerShell
+`$env:Path = "D:\flutter\bin;" + $env:Path`.
+
+```sh
+# Android con API local en el equipo anfitrión del emulador
+flutter run -d emulator-5554 --dart-define-from-file=config/development.json
+
+# Simulador iOS con API local
+open -a Simulator
+BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter run -d <id-ios> --dart-define-from-file=config/development.json --dart-define=API_BASE_URL=http://127.0.0.1:3000/api/v1/
+
+# Pruebas en Android o iOS
+flutter run -d <id> --dart-define-from-file=config/testing.json
+
+# Producción, solo después de confirmar el dominio y configurar firma
+flutter run -d <id> --release --dart-define-from-file=config/production.json --dart-define=API_BASE_URL=<url-https-aprobada>
+```
+
+El entorno de pruebas usa la URL pública aportada por el equipo. Producción
+exige una URL HTTPS explícita con el prefijo de la API. Una configuración
+incompleta impide iniciar el cliente. Los archivos JSON se incluyen al
+compilar. Nunca guardes claves, tokens ni contraseñas en ellos.
+
+Desde el acceso, toca **Comprobar conexión**. Se muestra el entorno y el
+servidor, y se consulta `GET auth/providers` sin credenciales. Para entrar,
+usa una cuenta del entorno correspondiente. La ubicación es opcional y solo
+se solicita en primer plano después de pulsar **Permitir ubicación**.
+
+## Arquitectura
+
+- `lib/app` inicia la aplicación y aplica los controles de sesión y rol con
+  go_router. La API sigue siendo responsable de autorizar las operaciones.
+- `lib/core` centraliza tema, configuración, cliente Dio y fallos de transporte.
+- `lib/features` organiza cada funcionalidad. Las vistas observan el estado
+  mediante Riverpod. Los modelos de vista coordinan acciones y los repositorios
+  leen datos y adaptan las respuestas de la API.
+- `test/<módulo>` reúne pruebas. Los datos ficticios y los dobles de las
+  dependencias se definen en `test/<módulo>/mocks/`.
+
+El acceso envía `client=mobile` y conserva la contraseña exacta. Solo se
+persiste el token de renovación mediante flutter_secure_storage, separado
+por entorno y servidor. El token de acceso queda en memoria. En cada renovación
+se vuelve a consultar `GET me/establishments`. Las membresías activas
+`owner` tienen prioridad sobre `staff`. Sin ellas el perfil es Cliente.
+Una consulta fallida no concede permisos. Cerrar sesión elimina la credencial
+local antes de solicitar la revocación remota.
+
+Con permiso se consultan recomendaciones en `GET me/venues`. La selección
+manual usa `GET auth/residence-cities` y `GET public/establishments`
+con filtro de ciudad. La app mantiene el orden de la API y no calcula distancias.
+
+## Calidad
+
+```sh
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze --fatal-infos
+flutter test --coverage
+flutter build apk --debug --dart-define-from-file=config/testing.json
+# Solo en macOS
+BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios --simulator --debug --dart-define-from-file=config/testing.json
+```
+
+En Windows, si Kotlin informa `Could not close incremental caches` con el
+repositorio y la caché de paquetes en unidades distintas, abre una terminal
+de PowerShell nueva y ejecuta la compilación en esa terminal.
+
+```powershell
+[Environment]::SetEnvironmentVariable('ORG_GRADLE_PROJECT_kotlin.incremental', 'false', 'Process')
+flutter build apk --debug --dart-define-from-file=config/testing.json
+```
+
+GitHub Actions ejecuta las comprobaciones al abrir un PR y al actualizar
+`main` o `develop`. La compilación de verificación no publica la app.
+Antes de distribuir, confirma los identificadores de ambas tiendas, la
+firma de producción y la URL definitiva.
+
+## SonarQube Cloud
+
+El flujo SonarCloud analiza `lib/` con pruebas en `test/` y cobertura LCOV de Flutter.
+El CI móvil valida el informe aunque Sonar esté desactivado.
+
+1. Importar `Global-sportt/movil` en la organización `global-sportt` con la clave
+   `Global-sportt_movil`, rama principal `develop` y Automatic Analysis desactivado.
+2. En GitHub Actions guardar el secreto `SONAR_TOKEN` con permiso de análisis del
+   proyecto y definir la variable del repositorio `SONAR_ENABLED=true`.
+3. Ejecutar SonarCloud sobre `develop` al disponer del flujo en esa rama para
+   establecer la referencia. El análisis se ejecuta en pushes y PR internos
+   hacia `develop` y `main`. Espera hasta 300 segundos por el Quality Gate.
+
+Para comprobar el informe localmente desde la raíz con Bash o Git Bash,
+ejecutar `flutter test --coverage` y después `bash scripts/check-lcov.sh`.

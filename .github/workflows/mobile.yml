@@ -1,0 +1,45 @@
+name: Calidad móvil
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - if: runner.os == 'Linux'
+        run: |
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --fatal-infos
+          flutter test --coverage
+          flutter build apk --debug --dart-define-from-file=config/testing.json
+      - if: runner.os == 'macOS'
+        run: BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios --simulator --debug --dart-define-from-file=config/testing.json

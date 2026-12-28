@@ -33,13 +33,14 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.4'
-          cache: true
+          cache: ${{ runner.os == 'macOS' }}
       - run: flutter pub get --enforce-lockfile
       - if: runner.os == 'Linux'
         run: |
           dart format --output=none --set-exit-if-changed lib test
           flutter analyze --fatal-infos
           flutter test --coverage
+          bash scripts/check-lcov.sh
           flutter build apk --debug --dart-define-from-file=config/testing.json
       - if: runner.os == 'macOS'
         run: BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios --simulator --debug --dart-define-from-file=config/testing.json

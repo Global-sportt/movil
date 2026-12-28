@@ -99,3 +99,19 @@ GitHub Actions ejecuta las comprobaciones al abrir un PR y al actualizar
 `main` o `develop`. La compilación de verificación no publica la app.
 Antes de distribuir, confirma los identificadores de ambas tiendas, la
 firma de producción y la URL definitiva.
+
+## SonarQube Cloud
+
+El flujo SonarCloud analiza `lib/` con pruebas en `test/` y cobertura LCOV de Flutter.
+El CI móvil valida el informe aunque Sonar esté desactivado.
+
+1. Importar `Global-sportt/movil` en la organización `global-sportt` con la clave
+   `Global-sportt_movil`, rama principal `develop` y Automatic Analysis desactivado.
+2. En GitHub Actions guardar el secreto `SONAR_TOKEN` con permiso de análisis del
+   proyecto y definir la variable del repositorio `SONAR_ENABLED=true`.
+3. Ejecutar SonarCloud sobre `develop` al disponer del flujo en esa rama para
+   establecer la referencia. El análisis se ejecuta en pushes y PR internos
+   hacia `develop` y `main`. Espera hasta 300 segundos por el Quality Gate.
+
+Para comprobar el informe localmente desde la raíz con Bash o Git Bash,
+ejecutar `flutter test --coverage` y después `bash scripts/check-lcov.sh`.

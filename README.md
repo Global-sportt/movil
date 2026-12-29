@@ -134,10 +134,6 @@ en el commit 2dba2b6078982bd38141bb5d319900e4999e64fe, en
 src/modules/spaces/slot-generator.types.ts y
 src/modules/spaces/dto/price-rules.dto.ts.
 
-La presentación utiliza los decimales de la moneda definidos por intl, sin
-convertir el importe BigInt a double. Los códigos desconocidos conservan la
-escala predeterminada de intl, de dos decimales.
+### Contrato monetario compartido
 
-COP conserva dos decimales conforme al contrato de importes existente; intl usa cero para su presentación habitual y por ello se fija esta excepción explícita.
-
-La escala COP de esta vista coincide con el formulario de canchas del cliente web (CourtForm.tsx), que multiplica por 100 al guardar y divide por 100 al editar. Hay una discrepancia pendiente en la documentación del módulo de pagos de la API, que describe COP en pesos enteros. Esta corrección no modifica cobros ni datos almacenados.
+COP se expresa en pesos enteros: `45000` representa $45.000, sin dividir por 100. Las demás monedas usan la tabla ISO 4217 explícita compartida con API y cliente. Los campos `Minor` conservan su nombre por compatibilidad.

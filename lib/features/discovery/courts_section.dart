@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -57,11 +56,41 @@ String slotTime(DateTime instant, {String? timezone}) {
       '${local.minute.toString().padLeft(2, '0')}';
 }
 
+// ISO 4217 scales, with whole pesos for COP by platform contract.
+int currencyExponent(String currency) {
+  final code = currency.trim().toUpperCase();
+  if ({
+    'COP',
+    'BIF',
+    'CLP',
+    'DJF',
+    'GNF',
+    'ISK',
+    'JPY',
+    'KMF',
+    'KRW',
+    'PYG',
+    'RWF',
+    'UGX',
+    'UYI',
+    'VND',
+    'VUV',
+    'XAF',
+    'XOF',
+    'XPF',
+  }.contains(code)) {
+    return 0;
+  }
+  if ({'BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'}.contains(code)) {
+    return 3;
+  }
+  if ({'CLF', 'UYW'}.contains(code)) return 4;
+  return 2;
+}
+
 String formatPrice(BigInt minorUnits, String currency) {
-  final code = currency.toUpperCase();
-  final scale = code == 'COP'
-      ? 2
-      : NumberFormat.currency(locale: 'es_CO', name: code).decimalDigits!;
+  final code = currency.trim().toUpperCase();
+  final scale = currencyExponent(code);
   final digits = minorUnits.abs().toString().padLeft(scale + 1, '0');
   final whole = scale == 0
       ? digits

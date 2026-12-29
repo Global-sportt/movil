@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../../core/theme.dart';
+import 'courts_section.dart';
 
 final venueDetailProvider = FutureProvider.autoDispose.family<Json, String>((
   ref,
@@ -61,6 +62,8 @@ class VenuePage extends ConsumerWidget {
                       padding: const EdgeInsets.only(top: 12),
                       child: Text(venue[field] as String),
                     ),
+                const SizedBox(height: 24),
+                CourtsSection(slug: slug),
               ],
             ),
           ),

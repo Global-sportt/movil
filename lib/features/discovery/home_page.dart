@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
+import 'venue_banner.dart';
 import '../../core/api.dart';
 import '../auth/session_repository.dart';
 import '../auth/session_view_model.dart';
@@ -45,7 +46,7 @@ class HomePage extends ConsumerWidget {
                 ),
               ),
               const Text(
-                'Descubre sedes',
+                'Dónde jugar',
                 style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 14),
@@ -70,33 +71,7 @@ class HomePage extends ConsumerWidget {
                         : Column(
                             children: [
                               for (final venue in items)
-                                Card(
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Column(
-                                    children: [
-                                      if (venue.photo != null)
-                                        Image.network(
-                                          venue.photo!,
-                                          height: 130,
-                                          width: double.infinity,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) =>
-                                              const SizedBox.shrink(),
-                                        ),
-                                      ListTile(
-                                        title: Text(venue.name),
-                                        subtitle: venue.address == null
-                                            ? null
-                                            : Text(venue.address!),
-                                        trailing: venue.distance == null
-                                            ? null
-                                            : Text(
-                                                '${venue.distance!.toStringAsFixed(1)} km',
-                                              ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                VenueBanner(venue: venue),
                             ],
                           ),
                   ),

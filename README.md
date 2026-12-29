@@ -121,3 +121,23 @@ El CI móvil valida el informe aunque Sonar esté desactivado.
 
 Para comprobar el informe localmente desde la raíz con Bash o Git Bash,
 ejecutar `flutter test --coverage` y después `bash scripts/check-lcov.sh`.
+
+## Disponibilidad y monedas
+
+El calendario renueva sus límites al cambiar de día, al reanudar la app y antes
+de seleccionar una fecha. Conserva una selección futura que siga dentro del
+intervalo permitido.
+
+La API define los precios como unidades menores en texto y permite monedas ISO
+de tres letras, asociadas a la sede. Se verificó el contrato de develop de la API
+en el commit 2dba2b6078982bd38141bb5d319900e4999e64fe, en
+src/modules/spaces/slot-generator.types.ts y
+src/modules/spaces/dto/price-rules.dto.ts.
+
+La presentación utiliza los decimales de la moneda definidos por intl, sin
+convertir el importe BigInt a double. Los códigos desconocidos conservan la
+escala predeterminada de intl, de dos decimales.
+
+COP conserva dos decimales conforme al contrato de importes existente; intl usa cero para su presentación habitual y por ello se fija esta excepción explícita.
+
+La escala COP de esta vista coincide con el formulario de canchas del cliente web (CourtForm.tsx), que multiplica por 100 al guardar y divide por 100 al editar. Hay una discrepancia pendiente en la documentación del módulo de pagos de la API, que describe COP en pesos enteros. Esta corrección no modifica cobros ni datos almacenados.

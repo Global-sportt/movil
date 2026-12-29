@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:movil/app/app.dart';
 import 'package:movil/core/api.dart';
 import 'package:movil/features/auth/session_repository.dart';
+import 'package:movil/features/discovery/venue_banner.dart';
 
 import 'mocks/session_mock.dart';
 
@@ -79,9 +80,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(venue), findsOneWidget);
     expect(backend.requests.last.queryParameters, {'city': city});
-    await tester.tap(find.text(venue));
+    await tester.tap(find.byType(VenueBanner));
     await tester.pumpAndSettle();
     expect(find.text('Establecimiento'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(Scaffold).last,
+        matching: find.text(venue),
+      ),
+      findsOneWidget,
+    );
     expect(find.text(city), findsOneWidget);
     await tester.tap(find.byTooltip('Volver'));
     await tester.pumpAndSettle();

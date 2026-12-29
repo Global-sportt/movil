@@ -32,6 +32,7 @@ class VenuePage extends ConsumerWidget {
     body: ref
         .watch(venueDetailProvider(slug))
         .when(
+          skipLoadingOnRefresh: false,
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Center(
             child: Column(

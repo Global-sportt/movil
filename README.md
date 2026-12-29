@@ -75,6 +75,12 @@ Con permiso se consultan recomendaciones en `GET me/venues`. La selección
 manual usa `GET auth/residence-cities` y `GET public/establishments`
 con filtro de ciudad. La app mantiene el orden de la API y no calcula distancias.
 
+La ficha de la sede consulta `GET public/establishments/:slug/availability`
+para la fecha elegida y muestra cada cancha activa con sus franjas disponibles
+y el precio exacto en la moneda del establecimiento. La fecha se puede cambiar
+con los controles del día o con el calendario; los estados de carga, error y
+reintento, la sede sin canchas y la cancha sin franjas tienen mensajes propios.
+
 ## Calidad
 
 ```sh

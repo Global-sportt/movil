@@ -36,7 +36,7 @@ Json membership(String group, {String status = 'active'}) => {
 };
 Json feed() => {
   'items': [
-    {'name': venue, 'distanceKm': 2.5},
+    {'name': venue, 'slug': 'cancha-central', 'distanceKm': 2.5},
   ],
 };
 
@@ -93,6 +93,10 @@ class MockBackend {
                 {'name': city, 'department': 'Valle del Cauca'},
               ],
               'public/establishments' || 'me/venues' => feed(),
+              'public/establishments/cancha-central' => {
+                'name': venue,
+                'city': city,
+              },
               _ => throw StateError('Ruta no simulada: ${options.path}'),
             };
             handler.resolve(

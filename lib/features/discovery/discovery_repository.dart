@@ -21,6 +21,7 @@ String normalizeCity(String value) {
 }
 
 typedef Venue = ({
+  String? slug,
   String name,
   String? address,
   String? photo,
@@ -78,6 +79,7 @@ List<Venue> parseVenues(Json result, {required bool nearby}) {
     final distance = v['distanceKm'];
     final photo = v['photoUrl'];
     return (
+      slug: v['slug'] is String ? v['slug'] as String : null,
       name: v['name'] as String,
       address: v['address']?.toString(),
       photo: photo is String && Uri.tryParse(photo)?.scheme == 'https'

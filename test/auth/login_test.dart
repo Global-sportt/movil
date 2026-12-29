@@ -79,6 +79,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(venue), findsOneWidget);
     expect(backend.requests.last.queryParameters, {'city': city});
+    await tester.tap(find.text(venue));
+    await tester.pumpAndSettle();
+    expect(find.text('Establecimiento'), findsOneWidget);
+    expect(find.text(city), findsOneWidget);
+    await tester.tap(find.byTooltip('Volver'));
+    await tester.pumpAndSettle();
+    expect(find.text(venue), findsOneWidget);
     await tester.tap(find.byTooltip('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(vault.value, isNull);

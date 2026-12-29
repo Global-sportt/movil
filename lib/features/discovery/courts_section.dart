@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/theme.dart';
 import 'courts_repository.dart';
@@ -29,8 +31,25 @@ String dateLabel(DateTime date) =>
     '${_weekdays[date.weekday - 1]} ${date.day} '
     '${_months[date.month - 1]} ${date.year}';
 
-String slotTime(DateTime instant) {
-  final local = instant.toLocal();
+bool _zonesReady = false;
+
+void _ensureTimeZones() {
+  if (_zonesReady) return;
+  tzdata.initializeTimeZones();
+  _zonesReady = true;
+}
+
+String slotTime(DateTime instant, {String? timezone}) {
+  var local = instant.toLocal();
+  final zone = timezone?.trim();
+  if (zone != null && zone.isNotEmpty) {
+    _ensureTimeZones();
+    try {
+      local = tz.TZDateTime.from(instant, tz.getLocation(zone));
+    } on tz.LocationNotFoundException {
+      // Si la API envía una zona desconocida, conserva la hora del móvil.
+    }
+  }
   return '${local.hour.toString().padLeft(2, '0')}:'
       '${local.minute.toString().padLeft(2, '0')}';
 }
@@ -163,15 +182,17 @@ class _Availability extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final court in availability.courts) _CourtCard(court: court),
+        for (final court in availability.courts)
+          _CourtCard(court: court, timezone: availability.timezone),
       ],
     );
   }
 }
 
 class _CourtCard extends StatelessWidget {
-  const _CourtCard({required this.court});
+  const _CourtCard({required this.court, required this.timezone});
   final Court court;
+  final String timezone;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +246,8 @@ class _CourtCard extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final slot in court.slots) _SlotChip(slot: slot),
+                  for (final slot in court.slots)
+                    _SlotChip(slot: slot, timezone: timezone),
                 ],
               ),
           ],
@@ -264,12 +286,15 @@ class _CourtPhoto extends StatelessWidget {
 }
 
 class _SlotChip extends StatelessWidget {
-  const _SlotChip({required this.slot});
+  const _SlotChip({required this.slot, required this.timezone});
   final CourtSlot slot;
+  final String timezone;
 
   @override
   Widget build(BuildContext context) {
-    final range = '${slotTime(slot.startsAt)} – ${slotTime(slot.endsAt)}';
+    final range =
+        '${slotTime(slot.startsAt, timezone: timezone)} – '
+        '${slotTime(slot.endsAt, timezone: timezone)}';
     final price = formatPrice(slot.priceMinor, slot.currency);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

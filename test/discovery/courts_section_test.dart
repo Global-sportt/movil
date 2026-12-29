@@ -35,11 +35,17 @@ void main() {
       expect(formatPrice(BigInt.from(-5), 'COP'), '-COP 0,05');
     });
 
-    test('fecha y hora usan formatos locales del móvil', () {
+    test('fecha local y hora en la zona horaria de la sede', () {
       final date = DateTime(2027, 1, 4);
       expect(dateOnly(date), '2027-01-04');
       expect(dateLabel(date), 'lun 4 ene 2027');
       final instant = DateTime.parse('2027-01-04T15:05:00Z');
+      expect(slotTime(instant, timezone: 'America/Bogota'), '10:05');
+      expect(slotTime(instant, timezone: 'Asia/Tokyo'), '00:05');
+      expect(
+        slotTime(instant, timezone: 'Zona/Inexistente'),
+        slotTime(instant),
+      );
       expect(slotTime(instant), slotTime(instant.toLocal()));
     });
   });
@@ -51,11 +57,9 @@ void main() {
     await tester.pumpWidget(_section(mock));
     await tester.pumpAndSettle();
     final slot = availability()['spaces'][0]['slots'][0] as Json;
-    final start = DateTime.parse(slot['startsAt'] as String);
-    final end = DateTime.parse(slot['endsAt'] as String);
     expect(find.text('Cancha principal'), findsOneWidget);
     expect(find.text('Fútbol'), findsOneWidget);
-    expect(find.text('${slotTime(start)} – ${slotTime(end)}'), findsOneWidget);
+    expect(find.text('10:00 – 11:00'), findsOneWidget);
     expect(
       find.text(formatPrice(BigInt.parse(slot['priceMinor'] as String), 'COP')),
       findsOneWidget,
@@ -64,6 +68,17 @@ void main() {
     expect(mock.requests.single.queryParameters, {
       'date': dateOnly(DateTime.now()),
     });
+  });
+
+  testWidgets('convierte las franjas a la zona horaria de la sede', (
+    tester,
+  ) async {
+    final mock = _mockForToday();
+    mock.response['timezone'] = 'Asia/Tokyo';
+    await tester.pumpWidget(_section(mock));
+    await tester.pumpAndSettle();
+    expect(find.text('00:00 – 01:00'), findsOneWidget);
+    expect(find.text('15:00 – 16:00'), findsNothing);
   });
 
   testWidgets('sede sin canchas muestra un aviso', (tester) async {

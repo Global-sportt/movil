@@ -259,6 +259,7 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
                 availability: availability,
                 slug: widget.slug,
                 venueName: widget.venueName,
+                date: _date,
                 canBook:
                     ref.watch(sessionProvider).value?.role == Role.customer,
               ),
@@ -273,11 +274,13 @@ class _Availability extends StatelessWidget {
     required this.availability,
     required this.slug,
     required this.venueName,
+    required this.date,
     required this.canBook,
   });
   final CourtAvailability availability;
   final String slug;
   final String venueName;
+  final DateTime date;
   final bool canBook;
 
   @override
@@ -297,6 +300,7 @@ class _Availability extends StatelessWidget {
             timezone: availability.timezone,
             slug: slug,
             venueName: venueName,
+            date: date,
             canBook: canBook,
           ),
       ],
@@ -310,12 +314,14 @@ class _CourtCard extends StatelessWidget {
     required this.timezone,
     required this.slug,
     required this.venueName,
+    required this.date,
     required this.canBook,
   });
   final Court court;
   final String timezone;
   final String slug;
   final String venueName;
+  final DateTime date;
   final bool canBook;
 
   @override
@@ -386,6 +392,7 @@ class _CourtCard extends StatelessWidget {
                         spaceId: court.id,
                         spaceName: court.name,
                         venueName: venueName,
+                        initialDate: date,
                       ),
                     ),
                   ),

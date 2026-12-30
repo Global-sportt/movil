@@ -58,7 +58,7 @@ void main() {
         'spaceId': bookingSpaceId,
       });
       expect(find.byTooltip('Con horarios'), findsOneWidget);
-      expect(find.byTooltip('Por consultar'), findsNWidgets(13));
+      expect(find.byTooltip('Por consultar'), findsNWidgets(60));
       expect(find.text('10:00 – 11:00'), findsOneWidget);
       expect(find.text('COP 45.000'), findsOneWidget);
       expect(find.text('Efectivo'), findsOneWidget);
@@ -95,7 +95,7 @@ void main() {
     expect(find.text('12:00 – 13:00'), findsOneWidget);
     expect(find.text('COP 60.000'), findsOneWidget);
     expect(find.byTooltip('Con horarios'), findsNWidgets(2));
-    expect(find.byTooltip('Por consultar'), findsNWidgets(12));
+    expect(find.byTooltip('Por consultar'), findsNWidgets(59));
   });
 
   testWidgets('un día sin franjas libres queda Sin horarios y lo avisa', (
@@ -376,6 +376,147 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Confirmar reserva'), findsOneWidget);
+  });
+
+  testWidgets('abre en la fecha consultada y con el horizonte de la ficha', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    api.dayResponses['2027-01-09'] = () async =>
+        dayJson('2027-01-09', slots: [slotJson('2027-01-09', hour: 16)]);
+    final session = FakeSession(Role.customer);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(api.api),
+          sessionProvider.overrideWith(() => session),
+          calendarClockProvider.overrideWithValue(() => fixedNow),
+        ],
+        child: MaterialApp(
+          home: BookingPage(
+            slug: bookingSlug,
+            spaceId: bookingSpaceId,
+            spaceName: bookingSpaceName,
+            venueName: bookingVenueName,
+            initialDate: DateTime(2027, 1, 9),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(api.availabilityRequests().single.queryParameters, {
+      'date': '2027-01-09',
+      'spaceId': bookingSpaceId,
+    });
+    expect(find.text('11:00 – 12:00'), findsOneWidget);
+    expect(find.byKey(_dayKey('2027-03-05')), findsOneWidget);
+    expect(find.byKey(_dayKey('2027-03-06')), findsNothing);
+  });
+
+  testWidgets('un 5xx conserva la clave y comprueba la reserva al reintentar', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    var attempts = 0;
+    final session = FakeSession(Role.customer)
+      ..onPost = (path, body, headers) async {
+        attempts++;
+        if (attempts == 1) throw const Failure(Problem.http, 503);
+        return bookingJson(id: 'booking-5', publicCode: 'RES-0005');
+      }
+      ..onGet = (path, params) async => {
+        'items': <Json>[],
+        'nextCursor': null,
+        'hasMore': false,
+      };
+    await _pumpBooking(tester, api: api, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pump();
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(find.text(const Failure(Problem.http, 503).message), findsOneWidget);
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.gets.single.path, 'me/bookings');
+    expect(session.posts, hasLength(2));
+    expect(session.posts[0].headers, session.posts[1].headers);
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(find.text('RES-0005'), findsOneWidget);
+  });
+
+  testWidgets('una respuesta ilegible muestra la reserva ya creada', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    final session = FakeSession(Role.customer)
+      ..onPost = (path, body, headers) async {
+        final data = bookingJson();
+        data.remove('publicCode');
+        return data;
+      }
+      ..onGet = (path, params) async => {
+        'items': [bookingJson(id: 'previa', publicCode: 'RES-0007')],
+        'nextCursor': null,
+        'hasMore': false,
+      };
+    await _pumpBooking(tester, api: api, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pump();
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(const Failure(Problem.invalidData).message),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.posts, hasLength(1));
+    expect(session.gets.single.path, 'me/bookings');
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(find.text('RES-0007'), findsOneWidget);
+  });
+
+  testWidgets('al cambiar el día la fecha base se actualiza al reanudar', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    var now = fixedNow;
+    final session = FakeSession(Role.customer);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(api.api),
+          sessionProvider.overrideWith(() => session),
+          calendarClockProvider.overrideWithValue(() => now),
+        ],
+        child: const MaterialApp(
+          home: BookingPage(
+            slug: bookingSlug,
+            spaceId: bookingSpaceId,
+            spaceName: bookingSpaceName,
+            venueName: bookingVenueName,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      api.availabilityRequests().single.queryParameters['date'],
+      todayDate,
+    );
+    now = DateTime(2027, 1, 5, 9);
+    api.dayResponses[nextDate] = () async =>
+        dayJson(nextDate, slots: [slotJson(nextDate, hour: 16)]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(api.availabilityRequests().last.queryParameters, {
+      'date': nextDate,
+      'spaceId': bookingSpaceId,
+    });
+    expect(find.byKey(_dayKey(todayDate)), findsNothing);
+    expect(find.text('11:00 – 12:00'), findsOneWidget);
   });
 
   group('entrada desde la sede', () {

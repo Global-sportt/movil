@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,6 +25,7 @@ class BookingPage extends ConsumerStatefulWidget {
     required this.spaceId,
     required this.spaceName,
     required this.venueName,
+    this.initialDate,
     super.key,
   });
 
@@ -31,12 +34,17 @@ class BookingPage extends ConsumerStatefulWidget {
   final String spaceName;
   final String venueName;
 
+  /// Fecha consultada en la ficha de la sede; se conserva al abrir la reserva.
+  final DateTime? initialDate;
+
   @override
   ConsumerState<BookingPage> createState() => _BookingPageState();
 }
 
-class _BookingPageState extends ConsumerState<BookingPage> {
-  static const _horizonDays = 14;
+class _BookingPageState extends ConsumerState<BookingPage>
+    with WidgetsBindingObserver {
+  /// Mismo horizonte que la ficha de la sede.
+  static const _horizonDays = 60;
   late DateTime _today;
   late DateTime _date;
   final _dayState = <String, _DayAvailability>{};
@@ -46,12 +54,69 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   String? _submitError;
   String? _attemptKey;
   String? _attemptSignature;
+  bool _attemptUncertain = false;
+  Timer? _midnight;
 
   @override
   void initState() {
     super.initState();
-    _today = DateUtils.dateOnly(ref.read(calendarClockProvider)());
-    _date = _today;
+    WidgetsBinding.instance.addObserver(this);
+    final now = ref.read(calendarClockProvider)();
+    _today = DateUtils.dateOnly(now);
+    final initial = widget.initialDate;
+    _date = initial == null
+        ? _today
+        : _clamp(initial.isBefore(_today) ? _today : initial);
+    _scheduleMidnight(now);
+  }
+
+  @override
+  void dispose() {
+    _midnight?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDay();
+  }
+
+  void _scheduleMidnight(DateTime now) {
+    _midnight?.cancel();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(tomorrow.difference(now), _refreshDay);
+  }
+
+  void _refreshDay() {
+    final now = ref.read(calendarClockProvider)();
+    final today = DateUtils.dateOnly(now);
+    if (today != _today) {
+      final previous = _date;
+      final last = _shift(today, _horizonDays);
+      final adjusted = previous.isBefore(today)
+          ? today
+          : previous.isAfter(last)
+          ? last
+          : previous;
+      _dayState.removeWhere((key, _) => key.compareTo(dateOnly(today)) < 0);
+      setState(() {
+        _today = today;
+        _date = adjusted;
+        if (!adjusted.isAtSameMomentAs(previous)) {
+          _slot = null;
+          _submitError = null;
+        }
+      });
+    }
+    _scheduleMidnight(now);
+  }
+
+  DateTime _clamp(DateTime value) {
+    final last = _shift(_today, _horizonDays);
+    if (value.isBefore(_today)) return _today;
+    if (value.isAfter(last)) return last;
+    return DateUtils.dateOnly(value);
   }
 
   DateTime _shift(DateTime date, int days) =>
@@ -140,7 +205,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (var index = 0; index < _horizonDays; index++)
+                  for (var index = 0; index <= _horizonDays; index++)
                     _dayChip(_shift(_today, index)),
                 ],
               ),
@@ -347,6 +412,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     );
   }
 
+  void _clearAttempt() {
+    _attemptKey = null;
+    _attemptSignature = null;
+    _attemptUncertain = false;
+  }
+
   Future<void> _submit() async {
     final slot = _slot;
     if (slot == null || _submitting) return;
@@ -356,8 +427,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     if (_attemptSignature != signature || _attemptKey == null) {
       _attemptKey = newIdempotencyKey();
       _attemptSignature = signature;
+      _attemptUncertain = false;
     }
     final key = _attemptKey!;
+    final uncertain = _attemptUncertain;
     final timezone = ref
         .read(courtAvailabilityProvider(_queryFor(_date)))
         .value
@@ -368,6 +441,27 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       _submitError = null;
     });
     try {
+      if (uncertain) {
+        // Resultado incierto del intento anterior: si la reserva ya existe se
+        // muestra; si no, se reintenta con la misma clave.
+        Booking? previous;
+        try {
+          previous = await repository.findAttempt(
+            spaceId: widget.spaceId,
+            startsAt: slot.startsAt,
+            endsAt: slot.endsAt,
+            method: _method,
+          );
+        } on Failure {
+          previous = null;
+        }
+        if (previous != null) {
+          if (!mounted) return;
+          _clearAttempt();
+          await _openConfirmation(previous, timezone);
+          return;
+        }
+      }
       final booking = await repository.create(
         spaceId: widget.spaceId,
         startsAt: slot.startsAt,
@@ -376,8 +470,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
         idempotencyKey: key,
       );
       if (!mounted) return;
-      _attemptKey = null;
-      _attemptSignature = null;
+      _clearAttempt();
       await _openConfirmation(booking, timezone);
     } on Failure catch (error) {
       if (!mounted) return;
@@ -392,8 +485,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     String? timezone,
   ) async {
     if (error.code == 'IDEMPOTENCY_KEY_REUSED') {
-      _attemptKey = null;
-      _attemptSignature = null;
+      _clearAttempt();
       Booking? previous;
       try {
         previous = await repository.findAttempt(
@@ -418,8 +510,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       return;
     }
     if (error.code == 'SLOT_TAKEN') {
-      _attemptKey = null;
-      _attemptSignature = null;
+      _clearAttempt();
       setState(() {
         _submitting = false;
         _slot = null;
@@ -428,16 +519,21 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       ref.invalidate(courtAvailabilityProvider(_queryFor(_date)));
       return;
     }
-    if (error.kind == Problem.connection || error.kind == Problem.timeout) {
+    if (error.kind == Problem.connection ||
+        error.kind == Problem.timeout ||
+        error.kind == Problem.invalidData ||
+        (error.kind == Problem.http && (error.status ?? 0) >= 500)) {
       // Mismo intento: se conserva la clave para reintentar la misma solicitud.
+      // Un timeout, un 5xx o una respuesta 2xx ilegible dejan el resultado en
+      // duda, así que el próximo intento comprueba antes si la reserva existe.
+      _attemptUncertain = error.kind != Problem.connection;
       setState(() {
         _submitting = false;
         _submitError = bookingErrorMessage(error);
       });
       return;
     }
-    _attemptKey = null;
-    _attemptSignature = null;
+    _clearAttempt();
     setState(() {
       _submitting = false;
       _submitError = bookingErrorMessage(error);

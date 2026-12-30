@@ -1,0 +1,315 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:movil/core/api.dart';
+import 'package:movil/features/auth/session_repository.dart';
+import 'package:movil/features/booking/booking_repository.dart';
+
+import '../auth/mocks/session_mock.dart' show MemoryVault;
+import 'mocks/booking_mock.dart';
+
+Future<Booking> _create(
+  BookingRepository repository, {
+  BookingPaymentMethod method = BookingPaymentMethod.cash,
+  String key = 'clave-1',
+}) => repository.create(
+  spaceId: bookingSpaceId,
+  startsAt: DateTime.utc(2027, 1, 4, 15),
+  endsAt: DateTime.utc(2027, 1, 4, 16),
+  method: method,
+  idempotencyKey: key,
+);
+
+Api _failingApi(String? code, int status) => Api(
+  Dio(BaseOptions(baseUrl: 'https://example.test/api/v1/'))
+    ..interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) => handler.reject(
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.badResponse,
+            response: Response<Object?>(
+              requestOptions: options,
+              statusCode: status,
+              data: code == null
+                  ? null
+                  : {'status': status, 'code': code, 'message': 'Conflicto'},
+            ),
+          ),
+        ),
+      ),
+    ),
+);
+
+void main() {
+  group('BookingRepository', () {
+    test(
+      'crea la reserva con la franja exacta y la clave de idempotencia',
+      () async {
+        final session = FakeSession(Role.customer)
+          ..onPost = (path, body, headers) async => bookingJson();
+        final repository = BookingRepository(session);
+        final booking = await _create(repository);
+        expect(session.posts.single.path, 'bookings');
+        expect(session.posts.single.headers, {'Idempotency-Key': 'clave-1'});
+        expect(session.posts.single.body, {
+          'spaceId': bookingSpaceId,
+          'startsAt': '2027-01-04T15:00:00.000Z',
+          'endsAt': '2027-01-04T16:00:00.000Z',
+          'paymentMethod': 'cash',
+        });
+        expect(booking.id, 'booking-1');
+        expect(booking.publicCode, 'RES-0001');
+        expect(booking.status, 'confirmed');
+        expect(booking.isConfirmed, isTrue);
+        expect(booking.totalMinor, BigInt.from(45000));
+        expect(booking.currency, 'COP');
+        expect(booking.paymentMethod, 'cash');
+        expect(booking.expiresAt, isNull);
+      },
+    );
+
+    test(
+      'envía transfer y conserva el estado devuelto por el servidor',
+      () async {
+        final session = FakeSession(Role.customer)
+          ..onPost = (path, body, headers) async =>
+              bookingJson(status: 'pending_payment', paymentMethod: 'transfer');
+        final repository = BookingRepository(session);
+        final booking = await _create(
+          repository,
+          method: BookingPaymentMethod.transfer,
+        );
+        expect(session.posts.single.body['paymentMethod'], 'transfer');
+        expect(booking.isPendingPayment, isTrue);
+      },
+    );
+
+    test('rechaza respuestas incompletas o con importe inválido', () async {
+      final session = FakeSession(Role.customer)
+        ..onPost = (path, body, headers) async =>
+            bookingJson(totalMinor: '45.000');
+      await expectLater(
+        _create(BookingRepository(session)),
+        throwsA(
+          isA<Failure>().having((f) => f.kind, 'kind', Problem.invalidData),
+        ),
+      );
+      final incomplete = bookingJson()..remove('publicCode');
+      session.onPost = (path, body, headers) async => incomplete;
+      await expectLater(
+        _create(BookingRepository(session)),
+        throwsA(
+          isA<Failure>().having((f) => f.kind, 'kind', Problem.invalidData),
+        ),
+      );
+    });
+
+    test(
+      'busca en mis reservas el intento previo con los mismos datos',
+      () async {
+        final session = FakeSession(Role.customer)
+          ..onGet = (path, params) async => {
+            'items': [
+              bookingJson(
+                id: 'otra',
+                startsAt: '2027-01-04T17:00:00.000Z',
+                endsAt: '2027-01-04T18:00:00.000Z',
+              ),
+              bookingJson(id: 'previa', publicCode: 'RES-0009'),
+            ],
+            'nextCursor': null,
+            'hasMore': false,
+          };
+        final found = await BookingRepository(session).findAttempt(
+          spaceId: bookingSpaceId,
+          startsAt: DateTime.utc(2027, 1, 4, 15),
+          endsAt: DateTime.utc(2027, 1, 4, 16),
+          method: BookingPaymentMethod.cash,
+        );
+        expect(session.gets.single.path, 'me/bookings');
+        expect(session.gets.single.params, {'limit': 20});
+        expect(found?.id, 'previa');
+      },
+    );
+
+    test('acepta la lista legacy y omite filas incompletas', () async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => [
+          {'id': 'roto'},
+          bookingJson(id: 'previa'),
+        ];
+      final found = await BookingRepository(session).findAttempt(
+        spaceId: bookingSpaceId,
+        startsAt: DateTime.utc(2027, 1, 4, 15),
+        endsAt: DateTime.utc(2027, 1, 4, 16),
+        method: BookingPaymentMethod.cash,
+      );
+      expect(found?.id, 'previa');
+      session.onGet = (path, params) async => {
+        'items': [bookingJson(paymentMethod: 'card')],
+      };
+      final missing = await BookingRepository(session).findAttempt(
+        spaceId: bookingSpaceId,
+        startsAt: DateTime.utc(2027, 1, 4, 15),
+        endsAt: DateTime.utc(2027, 1, 4, 16),
+        method: BookingPaymentMethod.cash,
+      );
+      expect(missing, isNull);
+    });
+  });
+
+  group('Idempotency-Key', () {
+    test('genera un UUID v4 distinto por intento', () {
+      final keys = {for (var i = 0; i < 20; i++) newIdempotencyKey()};
+      expect(keys, hasLength(20));
+      final pattern = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+      expect(keys.every(pattern.hasMatch), isTrue);
+    });
+  });
+
+  group('API y sesión', () {
+    test('expone el código de negocio y envía encabezados propios', () async {
+      final captured = <RequestOptions>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1/'))
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              captured.add(options);
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.badResponse,
+                  response: Response<Object?>(
+                    requestOptions: options,
+                    statusCode: 409,
+                    data: {
+                      'status': 409,
+                      'code': 'SLOT_TAKEN',
+                      'message': 'La franja ya no está disponible.',
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      await expectLater(
+        Api(dio).post<Json>(
+          'bookings',
+          {'spaceId': bookingSpaceId},
+          token: 'access-1',
+          headers: {'Idempotency-Key': 'clave-1'},
+        ),
+        throwsA(
+          isA<Failure>()
+              .having((f) => f.status, 'status', 409)
+              .having((f) => f.code, 'code', 'SLOT_TAKEN'),
+        ),
+      );
+      expect(captured.single.headers['Authorization'], 'Bearer access-1');
+      expect(captured.single.headers['Idempotency-Key'], 'clave-1');
+    });
+
+    test('un error sin cuerpo de negocio conserva el estado', () async {
+      await expectLater(
+        _failingApi(null, 500).post<Json>('bookings', const {}),
+        throwsA(
+          isA<Failure>()
+              .having((f) => f.status, 'status', 500)
+              .having((f) => f.code, 'code', isNull),
+        ),
+      );
+    });
+
+    test('traduce los códigos de conflicto a mensajes accionables', () {
+      expect(
+        bookingErrorMessage(const Failure(Problem.http, 409, 'SLOT_TAKEN')),
+        'Esa franja ya no está disponible. Elige otro horario.',
+      );
+      expect(
+        bookingErrorMessage(
+          const Failure(Problem.http, 409, 'IDEMPOTENCY_KEY_REUSED'),
+        ),
+        contains('Ya registramos un intento con estos datos'),
+      );
+      expect(
+        bookingErrorMessage(
+          const Failure(Problem.http, 404, 'SPACE_NOT_FOUND'),
+        ),
+        'La cancha ya no está disponible.',
+      );
+      expect(
+        bookingErrorMessage(const Failure(Problem.http, 409)),
+        'La reserva no se pudo completar por un conflicto de horario.',
+      );
+      expect(
+        bookingErrorMessage(const Failure(Problem.connection)),
+        const Failure(Problem.connection).message,
+      );
+    });
+
+    test('la sesión adjunta el token y la clave al crear la reserva', () async {
+      final requests = <RequestOptions>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1/'))
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              requests.add(options);
+              final data = switch (options.path) {
+                'auth/login' => {
+                  'user': {
+                    'id': 'user-1',
+                    'displayName': 'Alex',
+                    'status': 'active',
+                  },
+                  'accessToken': 'access-1',
+                  'refreshToken': 'refresh-1',
+                  'accessTokenExpiresAt': DateTime.now()
+                      .toUtc()
+                      .add(const Duration(minutes: 15))
+                      .toIso8601String(),
+                },
+                'me/establishments' => [
+                  {'groups': <String>[], 'status': 'active'},
+                ],
+                'bookings' => bookingJson(),
+                _ => throw StateError('Ruta no simulada: ${options.path}'),
+              };
+              handler.resolve(
+                Response<Object?>(
+                  requestOptions: options,
+                  data: data,
+                  statusCode: 200,
+                ),
+              );
+            },
+          ),
+        );
+      final repository = SessionRepository(Api(dio), MemoryVault());
+      final session = await repository.login('cliente@example.test', 'clave');
+      expect(session.role, Role.customer);
+      final created = await repository.authedPost<Json>(
+        'bookings',
+        {'spaceId': bookingSpaceId},
+        headers: {'Idempotency-Key': 'clave-9'},
+      );
+      expect(Booking.fromJson(created).id, 'booking-1');
+      expect(requests.last.headers['Authorization'], 'Bearer access-1');
+      expect(requests.last.headers['Idempotency-Key'], 'clave-9');
+    });
+
+    test('sin sesión las llamadas autenticadas responden 401', () async {
+      final repository = SessionRepository(Api(Dio()), MemoryVault());
+      await expectLater(
+        repository.authedGet<Json>('me/bookings'),
+        throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+      );
+      await expectLater(
+        repository.authedPost<Json>('bookings', const {}),
+        throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+      );
+    });
+  });
+}

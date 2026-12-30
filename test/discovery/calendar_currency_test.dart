@@ -19,6 +19,40 @@ void main() {
       },
     );
   }
+  testWidgets('una lectura del reloj no omite el cambio de medianoche', (
+    tester,
+  ) async {
+    var reads = 0;
+    final backend = CourtsMock();
+    backend.response['date'] = dateOnly(beforeMidnight);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(backend.api),
+          calendarClockProvider.overrideWithValue(
+            () => reads++ == 0 ? beforeMidnight : afterMidnight,
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CourtsSection(slug: query.slug)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    backend.response['date'] = dateOnly(afterMidnight);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.text(dateLabel(afterMidnight)), findsOneWidget);
+    expect(
+      backend.requests.last.queryParameters['date'],
+      dateOnly(afterMidnight),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   for (final resume in [false, true]) {
     testWidgets(
       resume

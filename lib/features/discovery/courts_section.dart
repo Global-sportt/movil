@@ -129,27 +129,28 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _today = DateUtils.dateOnly(ref.read(calendarClockProvider)());
+    final now = ref.read(calendarClockProvider)();
+    _today = DateUtils.dateOnly(now);
     _date = _today;
-    _scheduleMidnight();
+    _scheduleMidnight(now);
   }
 
-  void _scheduleMidnight() {
+  void _scheduleMidnight(DateTime now) {
     _midnight?.cancel();
-    final now = ref.read(calendarClockProvider)();
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
     _midnight = Timer(tomorrow.difference(now), _refreshDay);
   }
 
   void _refreshDay() {
-    final today = DateUtils.dateOnly(ref.read(calendarClockProvider)());
+    final now = ref.read(calendarClockProvider)();
+    final today = DateUtils.dateOnly(now);
     if (today != _today) {
       setState(() {
         _today = today;
         _date = _clamp(_date);
       });
     }
-    _scheduleMidnight();
+    _scheduleMidnight(now);
   }
 
   DateTime _clamp(DateTime value) {

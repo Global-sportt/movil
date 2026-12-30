@@ -53,63 +53,82 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  for (final resume in [false, true]) {
-    testWidgets(
-      resume
-          ? 'actualiza al volver del segundo plano'
-          : 'actualiza al pasar medianoche',
-      (tester) async {
-        var now = beforeMidnight;
-        final backend = CourtsMock();
-        backend.response['date'] = dateOnly(now);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              apiProvider.overrideWithValue(backend.api),
-              calendarClockProvider.overrideWithValue(() => now),
-            ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  child: CourtsSection(slug: query.slug),
+  for (final keepFuture in [false, true]) {
+    for (final resume in [false, true]) {
+      testWidgets(
+        resume
+            ? 'reanuda conservando fecha futura: $keepFuture'
+            : 'medianoche conservando fecha futura: $keepFuture',
+        (tester) async {
+          var now = beforeMidnight;
+          final backend = CourtsMock();
+          backend.response['date'] = dateOnly(now);
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                apiProvider.overrideWithValue(backend.api),
+                calendarClockProvider.overrideWithValue(() => now),
+              ],
+              child: MaterialApp(
+                home: Scaffold(
+                  body: SingleChildScrollView(
+                    child: CourtsSection(slug: query.slug),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        now = resume ? afterResume : afterMidnight;
-        backend.response['date'] = dateOnly(now);
-        if (resume) {
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.paused,
           );
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.resumed,
+          await tester.pumpAndSettle();
+          if (keepFuture) {
+            var selected = DateTime(now.year, now.month, now.day);
+            while (selected.isBefore(futureSelection)) {
+              selected = DateTime(
+                selected.year,
+                selected.month,
+                selected.day + 1,
+              );
+              backend.response['date'] = dateOnly(selected);
+              await tester.tap(find.byIcon(Icons.chevron_right));
+              await tester.pumpAndSettle();
+            }
+          }
+          now = resume ? afterResume : afterMidnight;
+          final expectedDate = keepFuture ? futureSelection : now;
+          backend.response['date'] = dateOnly(expectedDate);
+          if (resume) {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.paused,
+            );
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+          } else {
+            await tester.pump(const Duration(seconds: 2));
+          }
+          await tester.pumpAndSettle();
+          expect(find.text(dateLabel(expectedDate)), findsOneWidget);
+          expect(
+            backend.requests.last.queryParameters['date'],
+            dateOnly(expectedDate),
           );
-        } else {
-          await tester.pump(const Duration(seconds: 2));
-        }
-        await tester.pumpAndSettle();
-        expect(find.text(dateLabel(now)), findsOneWidget);
-        expect(backend.requests.last.queryParameters['date'], dateOnly(now));
-        expect(
-          tester
-              .widget<IconButton>(
-                find.widgetWithIcon(IconButton, Icons.chevron_left),
-              )
-              .onPressed,
-          isNull,
-        );
-        await tester.tap(find.byIcon(Icons.calendar_month_outlined));
-        await tester.pumpAndSettle();
-        final picker = tester.widget<DatePickerDialog>(
-          find.byType(DatePickerDialog),
-        );
-        expect(picker.firstDate, now);
-        expect(picker.lastDate, DateTime(now.year, now.month, now.day + 60));
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
+          expect(
+            tester
+                .widget<IconButton>(
+                  find.widgetWithIcon(IconButton, Icons.chevron_left),
+                )
+                .onPressed,
+            keepFuture ? isNotNull : isNull,
+          );
+          await tester.tap(find.byIcon(Icons.calendar_month_outlined));
+          await tester.pumpAndSettle();
+          final picker = tester.widget<DatePickerDialog>(
+            find.byType(DatePickerDialog),
+          );
+          expect(picker.firstDate, now);
+          expect(picker.lastDate, DateTime(now.year, now.month, now.day + 60));
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
   }
 }

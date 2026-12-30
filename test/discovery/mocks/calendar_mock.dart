@@ -13,3 +13,5 @@ const prices = [
     expected: 'COP 9.007.199.254.740.993',
   ),
 ];
+
+final futureSelection = DateTime(2027, 1, 10);

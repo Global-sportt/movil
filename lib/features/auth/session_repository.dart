@@ -144,10 +144,26 @@ class SessionRepository {
     );
   }
 
-  Future<Json> nearby(Json params) async {
+  Future<Json> nearby(Json params) async =>
+      authedGet<Json>('me/venues', params: params);
+
+  /// GET con la sesión vigente; la app lo expone a través del view model para
+  /// renovar el access token una sola vez si la API responde 401.
+  Future<T> authedGet<T>(String path, {Json? params}) async {
     final access = _access;
     if (access == null) throw const Failure(Problem.http, 401);
-    return _api.get<Json>('me/venues', params: params, token: access);
+    return _api.get<T>(path, params: params, token: access);
+  }
+
+  /// POST con la sesión vigente y encabezados propios (p. ej. Idempotency-Key).
+  Future<T> authedPost<T>(
+    String path,
+    Json body, {
+    Map<String, String>? headers,
+  }) async {
+    final access = _access;
+    if (access == null) throw const Failure(Problem.http, 401);
+    return _api.post<T>(path, body, token: access, headers: headers);
   }
 
   Future<void> logout() async {

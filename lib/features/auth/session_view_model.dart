@@ -58,10 +58,25 @@ class SessionViewModel extends AsyncNotifier<Session?> {
     if (ref.mounted) state = next;
   }
 
-  Future<Json> nearby(Json params) async {
+  Future<Json> nearby(Json params) => get<Json>('me/venues', params: params);
+
+  /// GET autenticado con un único reintento tras renovar la sesión vencida.
+  Future<T> get<T>(String path, {Json? params}) => _authorized(
+    (repository) => repository.authedGet<T>(path, params: params),
+  );
+
+  /// POST autenticado; conserva la sesión y los encabezados al reintentar.
+  Future<T> post<T>(String path, Json body, {Map<String, String>? headers}) =>
+      _authorized(
+        (repository) => repository.authedPost<T>(path, body, headers: headers),
+      );
+
+  Future<T> _authorized<T>(
+    Future<T> Function(SessionRepository repository) call,
+  ) async {
     final current = state.value;
     try {
-      final data = await ref.read(repositoryProvider).nearby(params);
+      final data = await call(ref.read(repositoryProvider));
       if (ref.mounted && identical(current, state.value)) {
         _retriedUnauthorized = false;
       }

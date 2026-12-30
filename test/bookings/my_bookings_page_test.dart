@@ -1,0 +1,362 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:movil/core/api.dart';
+import 'package:movil/features/auth/session_repository.dart';
+import 'package:movil/features/auth/session_view_model.dart';
+import 'package:movil/features/bookings/booking_detail_page.dart';
+import 'package:movil/features/bookings/my_bookings_page.dart';
+import 'package:movil/features/discovery/courts_section.dart';
+import 'package:movil/features/discovery/home_page.dart';
+
+import 'mocks/my_bookings_mock.dart';
+
+Future<void> _pumpList(WidgetTester tester, FakeSession session) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        sessionProvider.overrideWith(() => session),
+        calendarClockProvider.overrideWithValue(() => fixedNow),
+      ],
+      child: const MaterialApp(home: MyBookingsPage()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pumpDetail(
+  WidgetTester tester,
+  FakeSession session, {
+  String id = upcomingId,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        sessionProvider.overrideWith(() => session),
+        calendarClockProvider.overrideWithValue(() => fixedNow),
+      ],
+      child: MaterialApp(home: BookingDetailPage(bookingId: id)),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('separa Próximas e Historial con los datos de la API', (
+    tester,
+  ) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingsPageJson([
+        bookingJson(),
+        bookingJson(
+          id: historyId,
+          publicCode: 'RES-1002',
+          status: 'cancelled',
+          startsAt: '2027-01-06T15:00:00.000Z',
+          endsAt: '2027-01-06T16:00:00.000Z',
+          spaceName: 'Cancha Sur',
+          establishmentName: 'Sede Sur',
+        ),
+      ]);
+    await _pumpList(tester, session);
+    expect(session.gets.single.path, listPath);
+    expect(session.gets.single.params, {'limit': 20});
+    expect(find.text('Cancha Norte'), findsOneWidget);
+    expect(find.text('Sede Norte'), findsOneWidget);
+    expect(find.text('mar 5 ene 2027 · 10:00 – 11:00'), findsOneWidget);
+    expect(find.text('Confirmada'), findsOneWidget);
+    expect(find.text('COP 45.000'), findsOneWidget);
+    expect(find.text('Cancha Sur'), findsNothing);
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancha Sur'), findsOneWidget);
+    expect(find.text('Sede Sur'), findsOneWidget);
+    expect(find.text('Cancelada'), findsOneWidget);
+    expect(find.text('Cancha Norte'), findsNothing);
+    await tester.tap(find.text('Próximas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancha Norte'), findsOneWidget);
+  });
+
+  testWidgets('usa los respaldos del cliente web si faltan extensiones', (
+    tester,
+  ) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingsPageJson([
+        bookingJson(
+          extensions: false,
+          paymentStatus: null,
+          status: 'pending_payment',
+        ),
+      ]);
+    await _pumpList(tester, session);
+    expect(find.text('Reserva'), findsOneWidget);
+    expect(find.text('Sede de la reserva'), findsOneWidget);
+    expect(find.text('Pendiente de pago'), findsOneWidget);
+    expect(find.text('mar 5 ene 2027 · 10:00 – 11:00'), findsOneWidget);
+  });
+
+  testWidgets('carga más páginas con el cursor y deduplica por id', (
+    tester,
+  ) async {
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      if (params?['cursor'] == 'cursor-2') {
+        return bookingsPageJson([
+          bookingJson(
+            id: historyId,
+            publicCode: 'RES-1002',
+            status: 'cancelled',
+            spaceName: 'Cancha Sur',
+          ),
+          bookingJson(
+            publicCode: 'RES-1001',
+            status: 'cancelled',
+            spaceName: 'Cancha Duplicada',
+          ),
+        ]);
+      }
+      return bookingsPageJson(
+        [bookingJson()],
+        nextCursor: 'cursor-2',
+        hasMore: true,
+      );
+    };
+    await _pumpList(tester, session);
+    expect(find.text('Cargar más reservas'), findsOneWidget);
+    await tester.tap(find.text('Cargar más reservas'));
+    await tester.pumpAndSettle();
+    expect(session.gets, hasLength(2));
+    expect(session.gets.last.params, {'limit': 20, 'cursor': 'cursor-2'});
+    expect(find.text('Cargar más reservas'), findsNothing);
+    expect(find.text('Cancha Duplicada'), findsNothing);
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancha Sur'), findsOneWidget);
+    expect(find.text('Cancha Duplicada'), findsNothing);
+  });
+
+  testWidgets('estados vacíos por pestaña', (tester) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingsPageJson(const []);
+    await _pumpList(tester, session);
+    expect(find.text('No tienes reservas próximas.'), findsOneWidget);
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Todavía no tienes reservas en tu historial.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('error de carga con reintento', (tester) async {
+    var calls = 0;
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      calls++;
+      if (calls == 1) throw const Failure(Problem.connection);
+      return bookingsPageJson([bookingJson()]);
+    };
+    await _pumpList(tester, session);
+    expect(
+      find.text(const Failure(Problem.connection).message),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancha Norte'), findsOneWidget);
+    expect(session.gets, hasLength(2));
+  });
+
+  testWidgets('abre el detalle con estado de la reserva y del pago separados', (
+    tester,
+  ) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingJson();
+    await _pumpDetail(tester, session);
+    expect(session.gets.single.path, detailPath);
+    expect(find.text('Reserva RES-1001'), findsOneWidget);
+    expect(find.text('RES-1001'), findsOneWidget);
+    expect(find.text('Sede Norte'), findsOneWidget);
+    expect(find.text('Cancha Norte'), findsOneWidget);
+    expect(find.text('mar 5 ene 2027'), findsOneWidget);
+    expect(find.text('10:00 – 11:00'), findsOneWidget);
+    expect(find.text('Estado de la reserva'), findsOneWidget);
+    expect(find.text('Confirmada'), findsOneWidget);
+    expect(find.text('Medio de pago'), findsOneWidget);
+    expect(find.text('Transferencia'), findsOneWidget);
+    expect(find.text('Estado del pago'), findsOneWidget);
+    expect(find.text('Pagado'), findsOneWidget);
+    expect(find.text('Valor'), findsOneWidget);
+    expect(find.text('COP 45.000'), findsOneWidget);
+    expect(find.text('Cancelar reserva'), findsOneWidget);
+  });
+
+  testWidgets('sin estado de pago informado no inventa un pago', (
+    tester,
+  ) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingJson(paymentStatus: null);
+    await _pumpDetail(tester, session);
+    expect(find.text('Estado del pago'), findsOneWidget);
+    expect(find.text('No informado'), findsOneWidget);
+    expect(find.text('Pagado'), findsNothing);
+  });
+
+  testWidgets('un id inválido no consulta la API', (tester) async {
+    final session = FakeSession(Role.customer);
+    await _pumpDetail(tester, session, id: 'no-es-uuid');
+    expect(find.text('La reserva no es válida.'), findsOneWidget);
+    expect(session.gets, isEmpty);
+  });
+
+  testWidgets('404 del detalle muestra aviso y permite reintentar', (
+    tester,
+  ) async {
+    var calls = 0;
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      calls++;
+      if (calls == 1) throw const Failure(Problem.http, 404);
+      return bookingJson();
+    };
+    await _pumpDetail(tester, session);
+    expect(find.text('Esa reserva ya no está disponible.'), findsOneWidget);
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sede Norte'), findsOneWidget);
+    expect(session.gets.where((g) => g.path == detailPath), hasLength(2));
+  });
+
+  testWidgets('no permite cancelar una reserva ya iniciada', (tester) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingJson(
+        startsAt: '2027-01-04T10:00:00.000Z',
+        endsAt: '2027-01-04T14:00:00.000Z',
+      );
+    await _pumpDetail(tester, session);
+    expect(find.text('Confirmada'), findsOneWidget);
+    expect(find.text('Cancelar reserva'), findsNothing);
+  });
+
+  testWidgets('cancela con confirmación y sincroniza listado y detalle', (
+    tester,
+  ) async {
+    var cancelled = false;
+    var listCalls = 0;
+    var detailCalls = 0;
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      if (path == listPath) {
+        listCalls++;
+        return bookingsPageJson([
+          bookingJson(status: cancelled ? 'cancelled' : 'confirmed'),
+        ]);
+      }
+      if (path == detailPath) {
+        detailCalls++;
+        return bookingJson(status: cancelled ? 'cancelled' : 'confirmed');
+      }
+      throw StateError('GET no simulado: $path');
+    };
+    session.onPost = (path, body, headers) async {
+      expect(path, cancelPath);
+      cancelled = true;
+      return bookingJson(status: 'cancelled');
+    };
+    await _pumpList(tester, session);
+    expect(listCalls, 1);
+    await tester.tap(find.byKey(const ValueKey('booking-card-$upcomingId')));
+    await tester.pumpAndSettle();
+    expect(detailCalls, 1);
+    expect(find.text('Reserva RES-1001'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cancelar reserva'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar reserva'));
+    await tester.pump();
+    expect(find.text('¿Cancelar la reserva?'), findsOneWidget);
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+    expect(session.posts, isEmpty);
+    await tester.tap(find.text('Cancelar reserva'));
+    await tester.pump();
+    await tester.tap(find.text('Sí, cancelar'));
+    await tester.pumpAndSettle();
+    expect(session.posts.single.path, cancelPath);
+    expect(session.posts.single.body, isEmpty);
+    expect(find.text('Cancelada'), findsOneWidget);
+    expect(find.text('Cancelar reserva'), findsNothing);
+    expect(detailCalls, 1);
+    await tester.tap(find.byTooltip('Volver'));
+    await tester.pumpAndSettle();
+    expect(listCalls, 2);
+    expect(find.text('No tienes reservas próximas.'), findsOneWidget);
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelada'), findsOneWidget);
+  });
+
+  testWidgets('conflicto al cancelar recarga el detalle y avisa', (
+    tester,
+  ) async {
+    var detailCalls = 0;
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      if (path == detailPath) {
+        detailCalls++;
+        return bookingJson(
+          status: detailCalls == 1 ? 'confirmed' : 'cancelled',
+        );
+      }
+      return bookingsPageJson(const []);
+    };
+    session.onPost = (path, body, headers) async {
+      throw const Failure(Problem.http, 409);
+    };
+    await _pumpDetail(tester, session);
+    await tester.ensureVisible(find.text('Cancelar reserva'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar reserva'));
+    await tester.pump();
+    await tester.tap(find.text('Sí, cancelar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('La reserva cambió de estado y ya no se puede cancelar.'),
+      findsOneWidget,
+    );
+    expect(find.text('Cancelada'), findsOneWidget);
+    expect(find.text('Cancelar reserva'), findsNothing);
+    expect(detailCalls, 2);
+  });
+
+  group('entrada desde el inicio', () {
+    Future<void> pumpHome(WidgetTester tester, FakeSession session) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(() => session),
+            calendarClockProvider.overrideWithValue(() => fixedNow),
+          ],
+          child: const MaterialApp(home: HomePage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('el Cliente ve Mis reservas y abre el listado', (tester) async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => bookingsPageJson([bookingJson()]);
+      await pumpHome(tester, session);
+      expect(find.byTooltip('Mis reservas'), findsOneWidget);
+      await tester.tap(find.byTooltip('Mis reservas'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mis reservas'), findsOneWidget);
+      expect(find.text('Cancha Norte'), findsOneWidget);
+    });
+
+    testWidgets('un rol operativo no ve Mis reservas', (tester) async {
+      await pumpHome(tester, FakeSession(Role.staff));
+      expect(find.byTooltip('Mis reservas'), findsNothing);
+    });
+  });
+}

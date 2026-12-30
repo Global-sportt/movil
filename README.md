@@ -81,6 +81,20 @@ y el precio exacto en la moneda del establecimiento. La fecha se puede cambiar
 con los controles del día o con el calendario; los estados de carga, error y
 reintento, la sede sin canchas y la cancha sin franjas tienen mensajes propios.
 
+El Cliente entra a **Mis reservas** desde el inicio. La vista consume
+`GET /me/bookings` con paginación por cursor (`limit`, `cursor`, `nextCursor`,
+`hasMore`), conserva el orden de la API y separa **Próximas** (estado activo y
+franja aún vigente) de **Historial** usando los estados e instantes recibidos.
+Cada tarjeta muestra cancha, sede, fecha, franja, estado y valor en la zona
+horaria y moneda del establecimiento; si la API todavía no envía las
+extensiones de la reserva se usan los respaldos del cliente web. El detalle
+consulta `GET /me/bookings/:id` y separa *Estado de la reserva* de *Estado del
+pago* (nunca da por pagada una reserva solo por estar confirmada). Cancelar
+solo se ofrece en reservas propias pendientes o confirmadas antes de su hora
+de inicio, pide confirmación y usa `POST /me/bookings/:id/cancel`; un 404 o 409
+recarga detalle y listado, y al cancelar se refrescan el listado y la
+disponibilidad de canchas. Al volver a la vista se actualizan los datos.
+
 ## Calidad
 
 ```sh

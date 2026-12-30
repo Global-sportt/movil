@@ -1,8 +1,15 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:movil/core/api.dart';
 import 'package:movil/features/auth/session_repository.dart';
+import 'package:movil/features/auth/session_view_model.dart';
 import 'package:movil/features/bookings/my_bookings_repository.dart';
 
+import '../auth/mocks/session_mock.dart'
+    show MemoryVault, access, oldRefresh, sessionBody;
 import 'mocks/my_bookings_mock.dart';
 
 void main() {
@@ -97,4 +104,194 @@ void main() {
       expect(booking.status, 'cancelled');
     });
   });
+
+  group('MyBookingsViewModel', () {
+    test('descarta la paginación que llega después de actualizar', () async {
+      final repository = _ControlledRepository();
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [myBookingsRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      final subscription = container.listen(myBookingsProvider, (_, _) {});
+      addTearDown(subscription.close);
+      final initial = container.read(myBookingsProvider.future);
+      repository.first.complete(
+        MyBookingsResult(
+          items: [MyBooking.fromJson(bookingJson())],
+          nextCursor: 'cursor-2',
+          hasMore: true,
+        ),
+      );
+      await initial;
+      final notifier = container.read(myBookingsProvider.notifier);
+      final loadingMore = notifier.loadMore();
+      final refreshing = notifier.refresh();
+      repository.refreshed.complete(
+        MyBookingsResult(
+          items: [MyBooking.fromJson(bookingJson(status: 'cancelled'))],
+          nextCursor: null,
+          hasMore: false,
+        ),
+      );
+      await refreshing;
+      repository.next.complete(
+        MyBookingsResult(
+          items: [
+            MyBooking.fromJson(
+              bookingJson(
+                id: historyId,
+                status: 'cancelled',
+                spaceName: 'Vieja',
+              ),
+            ),
+          ],
+          nextCursor: null,
+          hasMore: false,
+        ),
+      );
+      await loadingMore;
+      final state = container.read(myBookingsProvider).requireValue;
+      expect(repository.calls, [null, 'cursor-2', null]);
+      expect(state.items, hasLength(1));
+      expect(state.items.single.status, 'cancelled');
+      expect(state.items.single.spaceName, 'Cancha Norte');
+      expect(state.hasMore, isFalse);
+    });
+  });
+
+  group('sesión autenticada', () {
+    test(
+      'repite una vez tras renovar un 401 y conserva los encabezados',
+      () async {
+        final harness = _SessionHarness(1);
+        final vm = await harness.vm();
+        final cancelled = await vm.post<Object?>(
+          cancelPath,
+          const <String, Object?>{},
+          headers: {'Idempotency-Key': 'clave-7'},
+        );
+        expect(MyBooking.fromJson(cancelled as Json).status, 'cancelled');
+        final cancels = harness.paths(cancelPath);
+        expect(cancels, hasLength(2));
+        expect(
+          cancels.every((r) => r.headers['Idempotency-Key'] == 'clave-7'),
+          isTrue,
+        );
+        expect(cancels.last.headers['Authorization'], 'Bearer $access');
+        expect(harness.paths('auth/refresh'), hasLength(1));
+      },
+    );
+
+    test(
+      'no encadena otra renovación si el 401 persiste tras renovar',
+      () async {
+        final harness = _SessionHarness(-1);
+        final vm = await harness.vm();
+        for (var attempt = 0; attempt < 2; attempt++) {
+          await expectLater(
+            vm.post<Object?>(cancelPath, const <String, Object?>{}),
+            throwsA(isA<Failure>()),
+          );
+        }
+        expect(harness.paths('auth/refresh'), hasLength(1));
+        expect(harness.paths(cancelPath), hasLength(3));
+      },
+    );
+  });
+}
+
+class _ControlledRepository extends MyBookingsRepository {
+  _ControlledRepository() : super(FakeSession(Role.customer));
+
+  final calls = <String?>[];
+  final first = Completer<MyBookingsResult>();
+  final next = Completer<MyBookingsResult>();
+  final refreshed = Completer<MyBookingsResult>();
+  var _started = false;
+
+  @override
+  Future<MyBookingsResult> list({int limit = 20, String? cursor}) {
+    calls.add(cursor);
+    if (cursor != null) return next.future;
+    if (!_started) {
+      _started = true;
+      return first.future;
+    }
+    return refreshed.future;
+  }
+}
+
+class _SessionHarness {
+  _SessionHarness(this._cancelFails) {
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1/'))
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add(options);
+            var status = 200;
+            Object? data;
+            switch (options.path) {
+              case 'auth/refresh':
+                data = sessionBody();
+              case 'me/establishments':
+                data = [
+                  {'groups': <String>[], 'status': 'active'},
+                ];
+              case cancelPath:
+                _cancels++;
+                final fail = _cancelFails < 0 || _cancels <= _cancelFails;
+                status = fail ? 401 : 200;
+                data = fail
+                    ? {'status': 401, 'code': 'UNAUTHORIZED'}
+                    : bookingJson(status: 'cancelled');
+              default:
+                throw StateError('Ruta no simulada: ${options.path}');
+            }
+            final response = Response<Object?>(
+              requestOptions: options,
+              data: data,
+              statusCode: status,
+            );
+            if (status == 200) {
+              handler.resolve(response);
+            } else {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.badResponse,
+                  response: response,
+                ),
+              );
+            }
+          },
+        ),
+      );
+    final repository = SessionRepository(
+      Api(dio),
+      MemoryVault()..value = oldRefresh,
+    );
+    _container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [repositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(_container.dispose);
+  }
+
+  final int _cancelFails;
+  final requests = <RequestOptions>[];
+  late final ProviderContainer _container;
+  var _cancels = 0;
+
+  Future<SessionViewModel> vm() async {
+    final vm = _container.read(sessionProvider.notifier);
+    await _container.read(sessionProvider.future);
+    requests.clear();
+    return vm;
+  }
+
+  List<RequestOptions> paths(String path) => [
+    for (final request in requests)
+      if (request.path == path) request,
+  ];
 }

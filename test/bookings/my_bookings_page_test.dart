@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -327,6 +329,77 @@ void main() {
     expect(find.text('Cancelada'), findsOneWidget);
     expect(find.text('Cancelar reserva'), findsNothing);
     expect(detailCalls, 2);
+  });
+
+  testWidgets('al volver del detalle el listado se actualiza con el servidor', (
+    tester,
+  ) async {
+    var detailCalls = 0;
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      if (path == listPath) {
+        return bookingsPageJson([
+          bookingJson(status: detailCalls > 0 ? 'cancelled' : 'confirmed'),
+        ]);
+      }
+      if (path == detailPath) {
+        detailCalls++;
+        return bookingJson(status: 'cancelled');
+      }
+      throw StateError('GET no simulado: $path');
+    };
+    await _pumpList(tester, session);
+    expect(find.text('Confirmada'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('booking-card-$upcomingId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reserva RES-1001'), findsOneWidget);
+    await tester.tap(find.byTooltip('Volver'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelada'), findsOneWidget);
+  });
+
+  testWidgets('la cancelación sincroniza aunque se cierre el detalle antes', (
+    tester,
+  ) async {
+    var cancelled = false;
+    final pending = Completer<Json>();
+    final session = FakeSession(Role.customer);
+    session.onGet = (path, params) async {
+      if (path == listPath) {
+        return bookingsPageJson([
+          bookingJson(status: cancelled ? 'cancelled' : 'confirmed'),
+        ]);
+      }
+      if (path == detailPath) {
+        return bookingJson(status: cancelled ? 'cancelled' : 'confirmed');
+      }
+      throw StateError('GET no simulado: $path');
+    };
+    session.onPost = (path, body, headers) {
+      expect(path, cancelPath);
+      return pending.future;
+    };
+    await _pumpList(tester, session);
+    await tester.tap(find.byKey(const ValueKey('booking-card-$upcomingId')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cancelar reserva'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar reserva'));
+    await tester.pump();
+    await tester.tap(find.text('Sí, cancelar'));
+    await tester.pump();
+    // El usuario cierra el detalle mientras la API aún responde.
+    await tester.tap(find.byTooltip('Volver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mis reservas'), findsOneWidget);
+    cancelled = true;
+    pending.complete(bookingJson(status: 'cancelled'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelada'), findsOneWidget);
   });
 
   group('entrada desde el inicio', () {

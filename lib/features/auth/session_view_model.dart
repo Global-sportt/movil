@@ -82,14 +82,20 @@ class SessionViewModel extends AsyncNotifier<Session?> {
       }
       return data;
     } on Failure catch (e) {
-      if (e.status == 401 &&
+      final canRenew =
+          e.status == 401 &&
           ref.mounted &&
           identical(current, state.value) &&
-          !_retriedUnauthorized) {
-        _retriedUnauthorized = true;
-        await refresh();
-      }
-      rethrow;
+          !_retriedUnauthorized;
+      if (!canRenew) rethrow;
+      _retriedUnauthorized = true;
+      await refresh();
+      if (!ref.mounted || state.value == null) rethrow;
+      // Una sola repetición de la operación con la sesión renovada. Si la
+      // repetición vuelve a responder 401 no se encadena otra renovación.
+      final result = await call(ref.read(repositoryProvider));
+      _retriedUnauthorized = false;
+      return result;
     }
   }
 }

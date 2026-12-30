@@ -44,11 +44,17 @@ class _MyBookingsPageState extends ConsumerState<MyBookingsPage>
     }
   }
 
-  Future<void> _openDetail(MyBooking booking) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => BookingDetailPage(bookingId: booking.id),
-    ),
-  );
+  Future<void> _openDetail(MyBooking booking) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BookingDetailPage(bookingId: booking.id),
+      ),
+    );
+    if (!mounted) return;
+    // Al volver del detalle el listado se actualiza aunque el cambio haya
+    // ocurrido en el servidor.
+    ref.invalidate(myBookingsProvider);
+  }
 
   @override
   Widget build(BuildContext context) {

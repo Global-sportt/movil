@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../../core/theme.dart';
-import '../discovery/courts_repository.dart';
 import '../discovery/courts_section.dart';
 import 'booking_labels.dart';
 import 'my_bookings_repository.dart';
@@ -52,38 +51,29 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    // La acción vive en un proveedor de la aplicación: la cancelación y su
+    // sincronización de datos siguen aunque se cierre esta pantalla.
+    final actions = ref.read(bookingActionsProvider);
     setState(() {
       _cancelling = true;
       _cancelError = null;
     });
     try {
-      final cancelled = await ref
-          .read(myBookingsRepositoryProvider)
-          .cancel(booking.id);
+      final cancelled = await actions.cancel(booking.id);
       if (!mounted) return;
       setState(() {
         _cancelling = false;
         _updated = cancelled;
       });
-      // Sincroniza listado y disponibilidad con el estado cancelado.
-      ref.invalidate(myBookingsProvider);
-      ref.invalidate(courtAvailabilityProvider);
     } on Failure catch (error) {
       if (!mounted) return;
-      if (error.status == 404 || error.status == 409) {
-        setState(() {
-          _cancelling = false;
-          _cancelError = error.status == 409
-              ? 'La reserva cambió de estado y ya no se puede cancelar.'
-              : 'Esa reserva ya no está disponible.';
-        });
-        ref.invalidate(myBookingDetailProvider(widget.bookingId));
-        ref.invalidate(myBookingsProvider);
-        return;
-      }
       setState(() {
         _cancelling = false;
-        _cancelError = errorMessage(error);
+        _cancelError = error.status == 409
+            ? 'La reserva cambió de estado y ya no se puede cancelar.'
+            : error.status == 404
+            ? 'Esa reserva ya no está disponible.'
+            : errorMessage(error);
       });
     }
   }

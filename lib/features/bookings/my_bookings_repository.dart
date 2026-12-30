@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../auth/session_view_model.dart';
+import '../discovery/courts_repository.dart';
 
 String _requiredText(Json value, String key) {
   final field = value[key];
@@ -219,30 +220,36 @@ final myBookingsProvider =
 class MyBookingsViewModel extends AsyncNotifier<MyBookingsState> {
   static const pageSize = 20;
 
+  /// Generación de la carga vigente: una paginación iniciada antes de una
+  /// actualización no puede publicar su resultado ni su error encima.
+  int _generation = 0;
+
   @override
   Future<MyBookingsState> build() async {
+    _generation++;
     final result = await ref
         .watch(myBookingsRepositoryProvider)
         .list(limit: pageSize);
-    return MyBookingsState(
-      items: result.items,
-      nextCursor: result.nextCursor,
-      hasMore: result.hasMore,
-    );
+    return _initial(result);
   }
 
+  MyBookingsState _initial(MyBookingsResult result) => MyBookingsState(
+    items: result.items,
+    nextCursor: result.nextCursor,
+    hasMore: result.hasMore,
+  );
+
   Future<void> refresh() async {
+    final generation = ++_generation;
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final next = await AsyncValue.guard(() async {
       final result = await ref
           .read(myBookingsRepositoryProvider)
           .list(limit: pageSize);
-      return MyBookingsState(
-        items: result.items,
-        nextCursor: result.nextCursor,
-        hasMore: result.hasMore,
-      );
+      return _initial(result);
     });
+    if (!ref.mounted || generation != _generation) return;
+    state = next;
   }
 
   Future<void> loadMore() async {
@@ -253,12 +260,13 @@ class MyBookingsViewModel extends AsyncNotifier<MyBookingsState> {
         current.nextCursor == null) {
       return;
     }
+    final generation = _generation;
     state = AsyncData(current.copyWith(loadingMore: true, loadMoreError: null));
     try {
       final result = await ref
           .read(myBookingsRepositoryProvider)
           .list(limit: pageSize, cursor: current.nextCursor);
-      if (!ref.mounted) return;
+      if (!ref.mounted || generation != _generation) return;
       final seen = {for (final booking in current.items) booking.id};
       state = AsyncData(
         MyBookingsState(
@@ -271,7 +279,7 @@ class MyBookingsViewModel extends AsyncNotifier<MyBookingsState> {
         ),
       );
     } on Object catch (error) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || generation != _generation) return;
       state = AsyncData(
         current.copyWith(loadingMore: false, loadMoreError: error),
       );
@@ -284,3 +292,33 @@ final myBookingDetailProvider = FutureProvider.autoDispose
       (ref, id) => ref.watch(myBookingsRepositoryProvider).detail(id),
       retry: (_, _) => null,
     );
+
+/// Acciones sobre reservas propias fuera del ciclo de vida de una pantalla:
+/// la sincronización tras cancelar corre aunque la vista se haya cerrado.
+class BookingActions {
+  BookingActions(this._ref);
+  final Ref _ref;
+
+  Future<MyBooking> cancel(String id) async {
+    try {
+      final cancelled = await _ref
+          .read(myBookingsRepositoryProvider)
+          .cancel(id);
+      _syncList();
+      return cancelled;
+    } on Failure catch (error) {
+      if (error.status == 404 || error.status == 409) {
+        _ref.invalidate(myBookingDetailProvider(id));
+        _syncList();
+      }
+      rethrow;
+    }
+  }
+
+  void _syncList() {
+    _ref.invalidate(myBookingsProvider);
+    _ref.invalidate(courtAvailabilityProvider);
+  }
+}
+
+final bookingActionsProvider = Provider((ref) => BookingActions(ref));

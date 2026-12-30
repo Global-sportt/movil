@@ -28,11 +28,11 @@ void main() {
     test('precio conserva importes grandes y signo', () {
       expect(
         formatPrice(BigInt.parse('9007199254740993'), 'COP'),
-        'COP 90.071.992.547.409,93',
+        'COP 9.007.199.254.740.993',
       );
-      expect(formatPrice(BigInt.zero, 'COP'), 'COP 0,00');
-      expect(formatPrice(BigInt.from(1234), 'COP'), 'COP 12,34');
-      expect(formatPrice(BigInt.from(-5), 'COP'), '-COP 0,05');
+      expect(formatPrice(BigInt.zero, 'COP'), 'COP 0');
+      expect(formatPrice(BigInt.from(1234), 'COP'), 'COP 1.234');
+      expect(formatPrice(BigInt.from(-5), 'COP'), '-COP 5');
     });
 
     test('fecha local y hora en la zona horaria de la sede', () {

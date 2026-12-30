@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -54,17 +56,59 @@ String slotTime(DateTime instant, {String? timezone}) {
       '${local.minute.toString().padLeft(2, '0')}';
 }
 
+// ISO 4217 scales, with whole pesos for COP by platform contract.
+int currencyExponent(String currency) {
+  final code = currency.trim().toUpperCase();
+  if ({
+    'COP',
+    'BIF',
+    'CLP',
+    'DJF',
+    'GNF',
+    'ISK',
+    'JPY',
+    'KMF',
+    'KRW',
+    'PYG',
+    'RWF',
+    'UGX',
+    'UYI',
+    'VND',
+    'VUV',
+    'XAF',
+    'XOF',
+    'XPF',
+  }.contains(code)) {
+    return 0;
+  }
+  if ({'BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'}.contains(code)) {
+    return 3;
+  }
+  if ({'CLF', 'UYW'}.contains(code)) return 4;
+  return 2;
+}
+
 String formatPrice(BigInt minorUnits, String currency) {
-  final digits = minorUnits.abs().toString().padLeft(3, '0');
-  final whole = digits.substring(0, digits.length - 2);
-  final fraction = digits.substring(digits.length - 2);
+  final code = currency.trim().toUpperCase();
+  final scale = currencyExponent(code);
+  final digits = minorUnits.abs().toString().padLeft(scale + 1, '0');
+  final whole = scale == 0
+      ? digits
+      : digits.substring(0, digits.length - scale);
+  final fraction = scale == 0
+      ? ''
+      : ',${digits.substring(digits.length - scale)}';
   final grouped = whole.replaceAllMapped(
     RegExp(r'\B(?=(\d{3})+(?!\d))'),
     (_) => '.',
   );
   final sign = minorUnits.isNegative ? '-' : '';
-  return '$sign$currency $grouped,$fraction';
+  return '$sign$code $grouped$fraction';
 }
+
+final calendarClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 class CourtsSection extends ConsumerStatefulWidget {
   const CourtsSection({required this.slug, super.key});
@@ -74,16 +118,60 @@ class CourtsSection extends ConsumerStatefulWidget {
   ConsumerState<CourtsSection> createState() => _CourtsSectionState();
 }
 
-class _CourtsSectionState extends ConsumerState<CourtsSection> {
+class _CourtsSectionState extends ConsumerState<CourtsSection>
+    with WidgetsBindingObserver {
   static const _horizonDays = 60;
-  late final DateTime _today;
+  late DateTime _today;
+  Timer? _midnight;
   late DateTime _date;
 
   @override
   void initState() {
     super.initState();
-    _today = DateUtils.dateOnly(DateTime.now());
+    WidgetsBinding.instance.addObserver(this);
+    final now = ref.read(calendarClockProvider)();
+    _today = DateUtils.dateOnly(now);
     _date = _today;
+    _scheduleMidnight(now);
+  }
+
+  void _scheduleMidnight(DateTime now) {
+    _midnight?.cancel();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(tomorrow.difference(now), _refreshDay);
+  }
+
+  void _refreshDay() {
+    final now = ref.read(calendarClockProvider)();
+    final today = DateUtils.dateOnly(now);
+    if (today != _today) {
+      setState(() {
+        _today = today;
+        _date = _clamp(_date);
+      });
+    }
+    _scheduleMidnight(now);
+  }
+
+  DateTime _clamp(DateTime value) {
+    final last = _shift(_today, _horizonDays);
+    return value.isBefore(_today)
+        ? _today
+        : value.isAfter(last)
+        ? last
+        : value;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDay();
+  }
+
+  @override
+  void dispose() {
+    _midnight?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   DateTime _shift(DateTime date, int days) =>
@@ -92,10 +180,13 @@ class _CourtsSectionState extends ConsumerState<CourtsSection> {
   CourtQuery get _query =>
       (slug: widget.slug, date: dateOnly(_date), spaceId: null);
 
-  void _select(DateTime date) =>
-      setState(() => _date = DateUtils.dateOnly(date));
+  void _select(DateTime date) {
+    _refreshDay();
+    setState(() => _date = _clamp(DateUtils.dateOnly(date)));
+  }
 
   Future<void> _pickDate() async {
+    _refreshDay();
     final picked = await showDatePicker(
       context: context,
       initialDate: _date,

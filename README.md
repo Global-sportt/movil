@@ -121,3 +121,22 @@ El CI móvil valida el informe aunque Sonar esté desactivado.
 
 Para comprobar el informe localmente desde la raíz con Bash o Git Bash,
 ejecutar `flutter test --coverage` y después `bash scripts/check-lcov.sh`.
+
+## Disponibilidad y monedas
+
+El calendario renueva sus límites al cambiar de día, al reanudar la app y antes
+de seleccionar una fecha. Conserva una selección futura que siga dentro del
+intervalo permitido. Si la selección ya pasó, se ajusta al día actual; si supera
+el horizonte de 60 días, se ajusta a la última fecha permitida.
+
+La API define los precios como unidades menores en texto y permite monedas ISO
+de tres letras, asociadas a la sede. Se verificó el contrato de develop de la API
+en el commit 2dba2b6078982bd38141bb5d319900e4999e64fe, en
+src/modules/spaces/slot-generator.types.ts y
+src/modules/spaces/dto/price-rules.dto.ts.
+
+### Contrato monetario compartido
+
+COP se expresa en pesos enteros: `45000` representa $45.000, sin dividir por 100. Las demás monedas usan la tabla ISO 4217 explícita compartida con API y cliente. Los campos `Minor` conservan su nombre por compatibilidad.
+
+La adopción de pesos enteros depende de [cliente #42](https://github.com/Global-sportt/cliente/pull/42) y [API #94](https://github.com/Global-sportt/api/pull/94). No desplegar sobre tarifas antiguas en centavos. Los datos actuales son de prueba: reconfigurar las tarifas y crear nuevas reservas y saldos antes de probar cobros. No dividir globalmente por 100, porque otros flujos ya usan pesos enteros.

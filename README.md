@@ -71,16 +71,6 @@ se vuelve a consultar `GET me/establishments`. Las membresías activas
 Una consulta fallida no concede permisos. Cerrar sesión elimina la credencial
 local antes de solicitar la revocación remota.
 
-Con permiso se consultan recomendaciones en `GET me/venues`. La selección
-manual usa `GET auth/residence-cities` y `GET public/establishments`
-con filtro de ciudad. La app mantiene el orden de la API y no calcula distancias.
-
-La ficha de la sede consulta `GET public/establishments/:slug/availability`
-para la fecha elegida y muestra cada cancha activa con sus franjas disponibles
-y el precio exacto en la moneda del establecimiento. La fecha se puede cambiar
-con los controles del día o con el calendario; los estados de carga, error y
-reintento, la sede sin canchas y la cancha sin franjas tienen mensajes propios.
-
 El Cliente entra a **Mis reservas** desde el inicio. La vista consume
 `GET /me/bookings` con paginación por cursor (`limit`, `cursor`, `nextCursor`,
 `hasMore`), conserva el orden de la API y separa **Próximas** (estado activo y
@@ -94,6 +84,16 @@ solo se ofrece en reservas propias pendientes o confirmadas antes de su hora
 de inicio, pide confirmación y usa `POST /me/bookings/:id/cancel`; un 404 o 409
 recarga detalle y listado, y al cancelar se refrescan el listado y la
 disponibilidad de canchas. Al volver a la vista se actualizan los datos.
+
+Con permiso se consultan recomendaciones en `GET me/venues`. La selección
+manual usa `GET auth/residence-cities` y `GET public/establishments`
+con filtro de ciudad. La app mantiene el orden de la API y no calcula distancias.
+
+La ficha de la sede consulta `GET public/establishments/:slug/availability`
+para la fecha elegida y muestra cada cancha activa con sus franjas disponibles
+y el precio exacto en la moneda del establecimiento. La fecha se puede cambiar
+con los controles del día o con el calendario; los estados de carga, error y
+reintento, la sede sin canchas y la cancha sin franjas tienen mensajes propios.
 
 ## Calidad
 

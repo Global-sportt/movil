@@ -40,7 +40,9 @@ class SessionViewModel extends AsyncNotifier<Session?> {
   Future<void> refresh() async {
     if (state.isLoading) return;
     _timer?.cancel();
-    state = const AsyncLoading();
+    // Con una sesión visible la renovación es silenciosa: cambiar a
+    // AsyncLoading haría que el router abandonara la pantalla actual.
+    if (state.value == null) state = const AsyncLoading();
     final next = await AsyncValue.guard(ref.read(repositoryProvider).restore);
     if (!ref.mounted) return;
     _schedule(next.value);
@@ -90,9 +92,13 @@ class SessionViewModel extends AsyncNotifier<Session?> {
       if (!canRenew) rethrow;
       _retriedUnauthorized = true;
       await refresh();
-      if (!ref.mounted || state.value == null) rethrow;
-      // Una sola repetición de la operación con la sesión renovada. Si la
-      // repetición vuelve a responder 401 no se encadena otra renovación.
+      if (!ref.mounted) rethrow;
+      final renewed = state.value;
+      // Solo se repite si la sesión renovada pertenece al mismo usuario.
+      if (renewed == null || (current != null && renewed.id != current.id)) {
+        rethrow;
+      }
+      // Una sola repetición con el mismo cuerpo y los mismos encabezados.
       final result = await call(ref.read(repositoryProvider));
       _retriedUnauthorized = false;
       return result;

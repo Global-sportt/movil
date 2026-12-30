@@ -8,12 +8,16 @@ import 'content_repository.dart';
 String eventDateLabel(PublicEvent event) {
   final start = event.startsAt;
   if (start == null) return 'Fecha por confirmar';
-  final date = contentDateLabel(start.toLocal());
+  final startDate = contentDateLabel(start);
   final end = event.endsAt;
   if (end != null && end.isAfter(start)) {
-    return '$date · ${contentTimeLabel(start)} – ${contentTimeLabel(end)}';
+    final endDate = contentDateLabel(end);
+    final endValue = endDate == startDate
+        ? contentTimeLabel(end)
+        : '$endDate · ${contentTimeLabel(end)}';
+    return '$startDate · ${contentTimeLabel(start)} – $endValue';
   }
-  return '$date · ${contentTimeLabel(start)}';
+  return '$startDate · ${contentTimeLabel(start)}';
 }
 
 String eventVenueLabel(EventVenue venue) {

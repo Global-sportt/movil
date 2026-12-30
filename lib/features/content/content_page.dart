@@ -125,7 +125,7 @@ class _NewsCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              contentDateLabel(item.publishedAt.toLocal()),
+              contentDateLabel(item.publishedAt),
               style: const TextStyle(color: Color(0xff466184)),
             ),
           ],

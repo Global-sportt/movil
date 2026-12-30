@@ -158,6 +158,10 @@ void main() {
       final date = DateTime(2026, 12, 5, 15, 30);
       expect(contentDateLabel(date), 'sáb 5 dic 2026');
       expect(contentTimeLabel(date), '15:30');
+      expect(
+        contentDateLabel(DateTime.utc(2026, 12, 1, 2)),
+        contentDateLabel(DateTime.utc(2026, 12, 1, 2).toLocal()),
+      );
     });
 
     test('evento con fechas, sin fechas y sin plazas', () {
@@ -166,10 +170,28 @@ void main() {
       final end = DateTime.parse(eventEnds);
       expect(
         eventDateLabel(event),
-        '${contentDateLabel(start.toLocal())} · '
+        '${contentDateLabel(start)} · '
         '${contentTimeLabel(start)} – ${contentTimeLabel(end)}',
       );
       expect(eventVenueLabel(event.venue), '$eventVenueName · $eventCity');
+
+      final overnightStart = DateTime.parse('2026-12-20T15:00:00Z');
+      final overnightEnd = DateTime.parse('2026-12-21T17:00:00Z');
+      final overnight = parseEventsFeed({
+        'items': [
+          {
+            ...eventJson(),
+            'startsAt': overnightStart.toIso8601String(),
+            'endsAt': overnightEnd.toIso8601String(),
+          },
+        ],
+      }).items.single;
+      expect(
+        eventDateLabel(overnight),
+        '${contentDateLabel(overnightStart)} · '
+        '${contentTimeLabel(overnightStart)} – '
+        '${contentDateLabel(overnightEnd)} · ${contentTimeLabel(overnightEnd)}',
+      );
 
       final incomplete = parseEventsFeed({
         'items': [

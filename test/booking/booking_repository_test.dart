@@ -193,6 +193,129 @@ void main() {
       );
       expect(missing, isNull);
     });
+
+    test(
+      'recorre la paginación y encuentra la reserva en una página siguiente',
+      () async {
+        final session = FakeSession(Role.customer)
+          ..onGet = (path, params) async {
+            if (params?['cursor'] == 'pagina-2') {
+              return {
+                'items': [bookingJson(id: 'previa', publicCode: 'RES-0009')],
+                'nextCursor': null,
+                'hasMore': false,
+              };
+            }
+            return {
+              'items': [
+                bookingJson(
+                  id: 'otra',
+                  startsAt: '2027-01-04T17:00:00.000Z',
+                  endsAt: '2027-01-04T18:00:00.000Z',
+                ),
+              ],
+              'nextCursor': 'pagina-2',
+              'hasMore': true,
+            };
+          };
+        final found = await BookingRepository(session).findAttempt(
+          spaceId: bookingSpaceId,
+          startsAt: DateTime.utc(2027, 1, 4, 15),
+          endsAt: DateTime.utc(2027, 1, 4, 16),
+          method: BookingPaymentMethod.cash,
+        );
+        expect(found?.id, 'previa');
+        expect(session.gets, hasLength(2));
+        expect(session.gets[0].params, {'limit': 20});
+        expect(session.gets[1].params, {'limit': 20, 'cursor': 'pagina-2'});
+      },
+    );
+
+    test(
+      'un vacío en la última página es la única respuesta definitiva',
+      () async {
+        Future<Booking?> none(Json page, List<Json?> cursors) {
+          final session = FakeSession(Role.customer)
+            ..onGet = (path, params) async {
+              cursors.add(params);
+              if (params?['cursor'] == null) {
+                return {
+                  'items': <Json>[],
+                  'nextCursor': 'pagina-2',
+                  'hasMore': true,
+                };
+              }
+              return page;
+            };
+          return BookingRepository(session).findAttempt(
+            spaceId: bookingSpaceId,
+            startsAt: DateTime.utc(2027, 1, 4, 15),
+            endsAt: DateTime.utc(2027, 1, 4, 16),
+            method: BookingPaymentMethod.cash,
+          );
+        }
+
+        final cursors = <Json?>[];
+        expect(
+          await none({
+            'items': <Json>[],
+            'nextCursor': null,
+            'hasMore': false,
+          }, cursors),
+          isNull,
+        );
+        expect(cursors, hasLength(2));
+      },
+    );
+
+    test('una página que falla no da por descartado el intento', () async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async {
+          if (params?['cursor'] == null) {
+            return {
+              'items': <Json>[],
+              'nextCursor': 'pagina-2',
+              'hasMore': true,
+            };
+          }
+          throw const Failure(Problem.connection);
+        };
+      await expectLater(
+        BookingRepository(session).findAttempt(
+          spaceId: bookingSpaceId,
+          startsAt: DateTime.utc(2027, 1, 4, 15),
+          endsAt: DateTime.utc(2027, 1, 4, 16),
+          method: BookingPaymentMethod.cash,
+        ),
+        throwsA(
+          isA<Failure>().having((f) => f.kind, 'kind', Problem.connection),
+        ),
+      );
+    });
+
+    test(
+      'una paginación que no avanza no se toma como búsqueda vacía',
+      () async {
+        final session = FakeSession(Role.customer)
+          ..onGet = (path, params) async => {
+            'items': <Json>[],
+            'nextCursor': 'mismo-cursor',
+            'hasMore': true,
+          };
+        await expectLater(
+          BookingRepository(session).findAttempt(
+            spaceId: bookingSpaceId,
+            startsAt: DateTime.utc(2027, 1, 4, 15),
+            endsAt: DateTime.utc(2027, 1, 4, 16),
+            method: BookingPaymentMethod.cash,
+          ),
+          throwsA(
+            isA<Failure>().having((f) => f.kind, 'kind', Problem.invalidData),
+          ),
+        );
+        expect(session.gets, hasLength(2));
+      },
+    );
   });
 
   group('Idempotency-Key', () {

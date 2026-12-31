@@ -469,7 +469,16 @@ class _BookingPageState extends ConsumerState<BookingPage>
   Future<void> _chooseSlot(CourtSlot slot) async {
     if (_submitting) return;
     final query = _queryFor(_date);
-    if (!await _reconcilePending()) return;
+    // Tocar la misma franja y el mismo medio de un intento incierto no
+    // reconcilia aquí: se conserva el intento y su `Idempotency-Key` para que
+    // `_submit` busque la reserva y, si no existe, reintente con la misma clave.
+    final pending = _attempt;
+    final samePending =
+        pending != null &&
+        pending.uncertain &&
+        pending.query == query &&
+        pending.signature == _signatureFor(slot, _method);
+    if (!samePending && !await _reconcilePending()) return;
     if (!mounted || _submitting) return;
     // Si la fecha cambió mientras se reconciliaba el intento, la franja ya no
     // pertenece al día visible y no debe seleccionarse.

@@ -626,6 +626,96 @@ void main() {
     expect(find.text('RES-0018'), findsOneWidget);
   });
 
+  testWidgets('tocar la misma franja del intento incierto conserva la clave', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    var attempts = 0;
+    final session = FakeSession(Role.customer)
+      ..onPost = (path, body, headers) async {
+        attempts++;
+        if (attempts == 1) throw const Failure(Problem.timeout);
+        return bookingJson(id: 'booking-k', publicCode: 'RES-0004');
+      }
+      ..onGet = (path, params) async => {
+        'items': <Json>[],
+        'nextCursor': null,
+        'hasMore': false,
+      };
+    await _pumpBooking(tester, api: api, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pump();
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.posts, hasLength(1));
+
+    // Volver a tocar la misma franja no reconcilia ni descarta el intento: la
+    // clave se conserva para el reintento.
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pumpAndSettle();
+    expect(session.gets, isEmpty);
+
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.gets, hasLength(1));
+    expect(session.posts, hasLength(2));
+    expect(
+      session.posts[1].headers?['Idempotency-Key'],
+      session.posts[0].headers?['Idempotency-Key'],
+    );
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(find.text('RES-0004'), findsOneWidget);
+  });
+
+  testWidgets('la reconciliación recorre la paginación y recupera la reserva', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    api.dayResponses[todayDate] = () async => dayJson(
+      todayDate,
+      slots: [slotJson(todayDate, hour: 15), slotJson(todayDate, hour: 18)],
+    );
+    final session = FakeSession(Role.customer)
+      ..onPost = (path, body, headers) async {
+        throw const Failure(Problem.timeout);
+      }
+      ..onGet = (path, params) async {
+        if (params?['cursor'] == 'pagina-2') {
+          return {
+            'items': [bookingJson(id: 'previa', publicCode: 'RES-0007')],
+            'nextCursor': null,
+            'hasMore': false,
+          };
+        }
+        return {
+          'items': [
+            bookingJson(
+              id: 'otra',
+              startsAt: '2027-01-04T17:00:00.000Z',
+              endsAt: '2027-01-04T18:00:00.000Z',
+            ),
+          ],
+          'nextCursor': 'pagina-2',
+          'hasMore': true,
+        };
+      };
+    await _pumpBooking(tester, api: api, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pump();
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(_slotKey(todayDate, 18)));
+    await tester.pumpAndSettle();
+    expect(session.gets, hasLength(2));
+    expect(session.gets[1].params, {'limit': 20, 'cursor': 'pagina-2'});
+    expect(session.posts, hasLength(1));
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(find.text('RES-0007'), findsOneWidget);
+  });
+
   testWidgets(
     'SLOT_TAKEN de la fecha del intento no se atribuye al día visible',
     (tester) async {

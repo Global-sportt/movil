@@ -151,41 +151,80 @@ class BookingRepository {
   }
 
   /// Busca en `GET /me/bookings` el resultado de un intento anterior con los
-  /// mismos datos; se usa tras un 409 `IDEMPOTENCY_KEY_REUSED`.
+  /// mismos datos; se usa tras un 409 `IDEMPOTENCY_KEY_REUSED`, un fallo de
+  /// transporte o una respuesta ilegible.
+  ///
+  /// La lista viene paginada (`limit`, `cursor`, `hasMore`, `nextCursor`): un
+  /// vacío en la primera página no prueba que la reserva no exista, así que se
+  /// recorre `nextCursor` hasta encontrar una coincidencia o agotar las
+  /// páginas. `null` es definitivo solo al terminar; si una página falla o la
+  /// paginación no avanza, el `Failure` sube para que el llamador conserve el
+  /// intento y su clave.
   Future<Booking?> findAttempt({
     required String spaceId,
     required DateTime startsAt,
     required DateTime endsAt,
     required BookingPaymentMethod method,
   }) async {
-    final data = await _session.get<Object?>(
-      'me/bookings',
-      params: const {'limit': 20},
-    );
-    final rawItems = switch (data) {
-      List<dynamic>() => data,
-      Json() when data['items'] is List => data['items'] as List<dynamic>,
-      _ => const <dynamic>[],
-    };
     const recoverable = {'pending_payment', 'confirmed', 'checked_in'};
-    Booking? match;
-    for (final raw in rawItems) {
-      if (raw is! Json) continue;
-      try {
-        final booking = Booking.fromJson(raw);
-        if (!recoverable.contains(booking.status) ||
-            booking.spaceId != spaceId ||
-            booking.paymentMethod != method.wire ||
-            !booking.startsAt.isAtSameMomentAs(startsAt) ||
-            !booking.endsAt.isAtSameMomentAs(endsAt)) {
-          continue;
+    final seenCursors = <String>{};
+    String? cursor;
+
+    while (true) {
+      final data = await _session.get<Object?>(
+        'me/bookings',
+        params: {'limit': 20, 'cursor': ?cursor},
+      );
+      final page = _bookingPage(data);
+      Booking? match;
+      for (final raw in page.items) {
+        if (raw is! Json) continue;
+        try {
+          final booking = Booking.fromJson(raw);
+          if (!recoverable.contains(booking.status) ||
+              booking.spaceId != spaceId ||
+              booking.paymentMethod != method.wire ||
+              !booking.startsAt.isAtSameMomentAs(startsAt) ||
+              !booking.endsAt.isAtSameMomentAs(endsAt)) {
+            continue;
+          }
+          if (match == null || _isNewer(booking, match)) match = booking;
+        } on Failure {
+          // Fila incompleta de la lista: se omite.
         }
-        if (match == null || _isNewer(booking, match)) match = booking;
-      } on Failure {
-        // Fila incompleta de la lista: se omite.
       }
+      if (match != null) return match;
+      if (!page.hasMore) return null;
+
+      final next = page.nextCursor;
+      if (next == null || !seenCursors.add(next)) {
+        // `hasMore` sin cursor nuevo: no se puede seguir buscando y dar `null`
+        // haría creer que la reserva no existe.
+        throw const Failure(Problem.invalidData);
+      }
+      cursor = next;
     }
-    return match;
+  }
+
+  ({List<dynamic> items, bool hasMore, String? nextCursor}) _bookingPage(
+    Object? data,
+  ) {
+    switch (data) {
+      case List<dynamic>():
+        // Respuesta legacy sin paginación: se agota en una sola página.
+        return (items: data, hasMore: false, nextCursor: null);
+      case Json():
+        final items = data['items'];
+        if (items is! List) throw const Failure(Problem.invalidData);
+        final next = data['nextCursor'];
+        return (
+          items: items,
+          hasMore: data['hasMore'] == true,
+          nextCursor: next is String && next.isNotEmpty ? next : null,
+        );
+      default:
+        throw const Failure(Problem.invalidData);
+    }
   }
 
   bool _isNewer(Booking candidate, Booking current) {

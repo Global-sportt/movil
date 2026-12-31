@@ -132,6 +132,43 @@ void main() {
       },
     );
 
+    test('ignora canceladas o vencidas y elige la más reciente', () async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => {
+          'items': [
+            bookingJson(id: 'cancelada', status: 'cancelled'),
+            bookingJson(id: 'vencida', status: 'expired'),
+            bookingJson(id: 'vieja', createdAt: '2027-01-04T09:00:00.000Z'),
+            bookingJson(id: 'nueva', createdAt: '2027-01-04T11:00:00.000Z'),
+          ],
+          'nextCursor': null,
+          'hasMore': false,
+        };
+      final found = await BookingRepository(session).findAttempt(
+        spaceId: bookingSpaceId,
+        startsAt: DateTime.utc(2027, 1, 4, 15),
+        endsAt: DateTime.utc(2027, 1, 4, 16),
+        method: BookingPaymentMethod.cash,
+      );
+      expect(found?.id, 'nueva');
+
+      session.onGet = (path, params) async => {
+        'items': [
+          bookingJson(id: 'cancelada', status: 'cancelled'),
+          bookingJson(id: 'vencida', status: 'expired'),
+        ],
+        'nextCursor': null,
+        'hasMore': false,
+      };
+      final none = await BookingRepository(session).findAttempt(
+        spaceId: bookingSpaceId,
+        startsAt: DateTime.utc(2027, 1, 4, 15),
+        endsAt: DateTime.utc(2027, 1, 4, 16),
+        method: BookingPaymentMethod.cash,
+      );
+      expect(none, isNull);
+    });
+
     test('acepta la lista legacy y omite filas incompletas', () async {
       final session = FakeSession(Role.customer)
         ..onGet = (path, params) async => [

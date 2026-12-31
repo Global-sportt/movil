@@ -351,13 +351,18 @@ void main() {
     },
   );
 
-  testWidgets('IDEMPOTENCY_KEY_REUSED sin coincidencia pide revisar reservas', (
+  testWidgets('IDEMPOTENCY_KEY_REUSED sin coincidencia conserva la clave', (
     tester,
   ) async {
     final api = BookingApiMock();
+    var attempts = 0;
     final session = FakeSession(Role.customer)
       ..onPost = (path, body, headers) async {
-        throw const Failure(Problem.http, 409, 'IDEMPOTENCY_KEY_REUSED');
+        attempts++;
+        if (attempts == 1) {
+          throw const Failure(Problem.http, 409, 'IDEMPOTENCY_KEY_REUSED');
+        }
+        return bookingJson(id: 'despues', publicCode: 'RES-0008');
       }
       ..onGet = (path, params) async => {
         'items': <Json>[],
@@ -375,7 +380,17 @@ void main() {
       find.textContaining('Ya registramos un intento con estos datos'),
       findsOneWidget,
     );
-    expect(find.text('Confirmar reserva'), findsOneWidget);
+    expect(session.gets.single.path, 'me/bookings');
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.posts, hasLength(2));
+    expect(
+      session.posts[1].headers?['Idempotency-Key'],
+      session.posts[0].headers?['Idempotency-Key'],
+    );
+    expect(session.gets, hasLength(2));
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(find.text('RES-0008'), findsOneWidget);
   });
 
   testWidgets('abre en la fecha consultada y con el horizonte de la ficha', (
@@ -520,12 +535,16 @@ void main() {
   });
 
   group('entrada desde la sede', () {
-    Future<void> pumpVenue(WidgetTester tester, FakeSession session) async {
-      final api = BookingApiMock();
+    Future<void> pumpVenue(
+      WidgetTester tester,
+      FakeSession session, {
+      BookingApiMock? api,
+    }) async {
+      final mock = api ?? BookingApiMock();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            apiProvider.overrideWithValue(api.api),
+            apiProvider.overrideWithValue(mock.api),
             sessionProvider.overrideWith(() => session),
             calendarClockProvider.overrideWithValue(() => fixedNow),
           ],
@@ -553,6 +572,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(bookingSpaceName), findsOneWidget);
       expect(find.text('Reservar'), findsNothing);
+    });
+
+    testWidgets('al volver de reservar la ficha renueva la disponibilidad', (
+      tester,
+    ) async {
+      final api = BookingApiMock();
+      var booked = false;
+      api.dayResponses[todayDate] = () async => dayJson(
+        todayDate,
+        slots: [slotJson(todayDate, hour: 15, available: !booked)],
+      );
+      final session = FakeSession(Role.customer)
+        ..onPost = (path, body, headers) async {
+          booked = true;
+          return bookingJson();
+        };
+      await pumpVenue(tester, session, api: api);
+      await tester.pumpAndSettle();
+      expect(find.text('10:00 – 11:00'), findsOneWidget);
+      expect(find.text('No disponible'), findsNothing);
+      await tester.tap(find.text('Reservar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+      await tester.pump();
+      await tester.tap(find.text('Confirmar reserva'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reserva confirmada'), findsOneWidget);
+      await tester.ensureVisible(find.text('Listo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Listo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Canchas'), findsOneWidget);
+      expect(find.text('No disponible'), findsOneWidget);
+      expect(api.availabilityRequests().length, greaterThanOrEqualTo(3));
     });
   });
 }

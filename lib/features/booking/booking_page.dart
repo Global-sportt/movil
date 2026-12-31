@@ -485,7 +485,9 @@ class _BookingPageState extends ConsumerState<BookingPage>
     String? timezone,
   ) async {
     if (error.code == 'IDEMPOTENCY_KEY_REUSED') {
-      _clearAttempt();
+      // Se conserva la clave y el intento en recuperación hasta encontrar la
+      // reserva o reintentar con la misma clave.
+      _attemptUncertain = true;
       Booking? previous;
       try {
         previous = await repository.findAttempt(
@@ -500,6 +502,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
       if (!mounted) return;
       final found = previous;
       if (found != null) {
+        _clearAttempt();
         await _openConfirmation(found, timezone);
         return;
       }

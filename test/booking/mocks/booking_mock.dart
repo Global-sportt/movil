@@ -53,6 +53,7 @@ Json bookingJson({
   String totalMinor = '45000',
   String startsAt = '2027-01-04T15:00:00.000Z',
   String endsAt = '2027-01-04T16:00:00.000Z',
+  String createdAt = '2027-01-04T10:00:00.000Z',
 }) => {
   'id': id,
   'publicCode': publicCode,
@@ -67,8 +68,8 @@ Json bookingJson({
   'startsAt': startsAt,
   'endsAt': endsAt,
   'expiresAt': null,
-  'createdAt': '2027-01-04T12:00:00.000Z',
-  'updatedAt': '2027-01-04T12:00:00.000Z',
+  'createdAt': createdAt,
+  'updatedAt': createdAt,
 };
 
 class BookingApiMock {

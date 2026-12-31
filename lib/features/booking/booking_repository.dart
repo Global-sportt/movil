@@ -48,6 +48,7 @@ class Booking {
     required this.startsAt,
     required this.endsAt,
     required this.expiresAt,
+    required this.createdAt,
   });
 
   factory Booking.fromJson(Json value) {
@@ -68,6 +69,10 @@ class Booking {
       startsAt: _instant(value, 'startsAt'),
       endsAt: _instant(value, 'endsAt'),
       expiresAt: expiresAt is String ? DateTime.tryParse(expiresAt) : null,
+      createdAt: switch (value['createdAt']) {
+        final String raw => DateTime.tryParse(raw),
+        _ => null,
+      },
     );
   }
 
@@ -82,6 +87,7 @@ class Booking {
   final DateTime startsAt;
   final DateTime endsAt;
   final DateTime? expiresAt;
+  final DateTime? createdAt;
 
   bool get isConfirmed => status == 'confirmed';
   bool get isPendingPayment => status == 'pending_payment';
@@ -161,21 +167,33 @@ class BookingRepository {
       Json() when data['items'] is List => data['items'] as List<dynamic>,
       _ => const <dynamic>[],
     };
+    const recoverable = {'pending_payment', 'confirmed', 'checked_in'};
+    Booking? match;
     for (final raw in rawItems) {
       if (raw is! Json) continue;
       try {
         final booking = Booking.fromJson(raw);
-        if (booking.spaceId == spaceId &&
-            booking.paymentMethod == method.wire &&
-            booking.startsAt.isAtSameMomentAs(startsAt) &&
-            booking.endsAt.isAtSameMomentAs(endsAt)) {
-          return booking;
+        if (!recoverable.contains(booking.status) ||
+            booking.spaceId != spaceId ||
+            booking.paymentMethod != method.wire ||
+            !booking.startsAt.isAtSameMomentAs(startsAt) ||
+            !booking.endsAt.isAtSameMomentAs(endsAt)) {
+          continue;
         }
+        if (match == null || _isNewer(booking, match)) match = booking;
       } on Failure {
         // Fila incompleta de la lista: se omite.
       }
     }
-    return null;
+    return match;
+  }
+
+  bool _isNewer(Booking candidate, Booking current) {
+    final a = candidate.createdAt;
+    final b = current.createdAt;
+    if (a == null) return false;
+    if (b == null) return true;
+    return a.isAfter(b);
   }
 }
 

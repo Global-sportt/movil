@@ -75,13 +75,18 @@ class SessionRepository {
   String? _access;
   Future<Session?>? _renewal;
 
+  /// Generación de sesión: un cierre de sesión invalida renovaciones y
+  /// aceptaciones que sigan en curso.
+  int _generation = 0;
+
   Future<Session> login(String email, String password) async {
+    final generation = _generation;
     final result = await _api.post<Json>('auth/login', {
       'email': email.trim(),
       'password': password,
       'client': 'mobile',
     });
-    return _accept(result, rotating: false);
+    return _accept(result, generation: generation, rotating: false);
   }
 
   Future<void> forgot(String email) async {
@@ -94,22 +99,30 @@ class SessionRepository {
   Future<Session?> _refresh() async {
     final token = await _vault.read();
     if (token == null) return null;
+    final generation = _generation;
     try {
       return await _accept(
         await _api.post<Json>('auth/refresh', {
           'client': 'mobile',
           'refreshToken': token,
         }),
+        generation: generation,
       );
     } on Failure catch (e) {
       if (e.status != 401 && e.status != 403) rethrow;
-      await _vault.clear();
-      _access = null;
+      if (generation == _generation) {
+        await _vault.clear();
+        _access = null;
+      }
       return null;
     }
   }
 
-  Future<Session> _accept(Json result, {bool rotating = true}) async {
+  Future<Session> _accept(
+    Json result, {
+    required int generation,
+    bool rotating = true,
+  }) async {
     final user = result['user'];
     final refresh = result['refreshToken'];
     final access = result['accessToken'];
@@ -127,6 +140,8 @@ class SessionRepository {
         !expires.isAfter(DateTime.now())) {
       throw const Failure(Problem.invalidData);
     }
+    // Un cierre de sesión durante la petición invalida este resultado.
+    if (generation != _generation) throw const Failure(Problem.http, 401);
     // El servidor ya rotó la credencial. Conservarla antes de otra petición.
     if (rotating) await _vault.save(refresh);
     final groups = await _api.get<List<dynamic>>(
@@ -134,6 +149,7 @@ class SessionRepository {
       token: access,
     );
     final role = resolveRole(groups);
+    if (generation != _generation) throw const Failure(Problem.http, 401);
     if (!rotating) await _vault.save(refresh);
     _access = access;
     return Session(
@@ -167,8 +183,9 @@ class SessionRepository {
   }
 
   Future<void> logout() async {
-    final token = await _vault.read();
+    _generation++;
     _access = null;
+    final token = await _vault.read();
     await _vault.clear();
     if (token != null) {
       try {

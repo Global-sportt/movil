@@ -189,6 +189,24 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
     setState(() => _date = _clamp(DateUtils.dateOnly(date)));
   }
 
+  Future<void> _book(Court court) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BookingPage(
+          slug: widget.slug,
+          spaceId: court.id,
+          spaceName: court.name,
+          venueName: widget.venueName,
+          initialDate: _date,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    // Al volver de la reserva (creada, pagada o cancelada) se renueva la
+    // disponibilidad de la ficha.
+    ref.invalidate(courtAvailabilityProvider(_query));
+  }
+
   Future<void> _pickDate() async {
     _refreshDay();
     final picked = await showDatePicker(
@@ -257,11 +275,9 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
               ),
               data: (availability) => _Availability(
                 availability: availability,
-                slug: widget.slug,
-                venueName: widget.venueName,
-                date: _date,
                 canBook:
                     ref.watch(sessionProvider).value?.role == Role.customer,
+                onBook: _book,
               ),
             ),
       ],
@@ -272,16 +288,12 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
 class _Availability extends StatelessWidget {
   const _Availability({
     required this.availability,
-    required this.slug,
-    required this.venueName,
-    required this.date,
     required this.canBook,
+    required this.onBook,
   });
   final CourtAvailability availability;
-  final String slug;
-  final String venueName;
-  final DateTime date;
   final bool canBook;
+  final ValueChanged<Court> onBook;
 
   @override
   Widget build(BuildContext context) {
@@ -298,10 +310,8 @@ class _Availability extends StatelessWidget {
           _CourtCard(
             court: court,
             timezone: availability.timezone,
-            slug: slug,
-            venueName: venueName,
-            date: date,
             canBook: canBook,
+            onBook: onBook,
           ),
       ],
     );
@@ -312,17 +322,13 @@ class _CourtCard extends StatelessWidget {
   const _CourtCard({
     required this.court,
     required this.timezone,
-    required this.slug,
-    required this.venueName,
-    required this.date,
     required this.canBook,
+    required this.onBook,
   });
   final Court court;
   final String timezone;
-  final String slug;
-  final String venueName;
-  final DateTime date;
   final bool canBook;
+  final ValueChanged<Court> onBook;
 
   @override
   Widget build(BuildContext context) {
@@ -385,17 +391,7 @@ class _CourtCard extends StatelessWidget {
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => BookingPage(
-                        slug: slug,
-                        spaceId: court.id,
-                        spaceName: court.name,
-                        venueName: venueName,
-                        initialDate: date,
-                      ),
-                    ),
-                  ),
+                  onPressed: () => onBook(court),
                   child: const Text('Reservar'),
                 ),
               ),

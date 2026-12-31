@@ -178,13 +178,15 @@ void main() {
     vault.saveStarted = started;
     vault.saveHold = hold;
     final loggingIn = repository.login('cliente@example.test', 'clave');
-    await started.future;
-    await repository.logout();
-    hold.complete();
-    await expectLater(
+    final expectation = expectLater(
       loggingIn,
       throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
     );
+    await started.future;
+    final loggingOut = repository.logout();
+    hold.complete();
+    await expectation;
+    await loggingOut;
     expect(inner.value, isNull);
     await expectLater(
       repository.authedGet<Json>('me/bookings'),
@@ -248,8 +250,9 @@ void main() {
       vault.readHold = hold;
       final restoring = repository.restore();
       await started.future;
-      await repository.logout();
+      final loggingOut = repository.logout();
       hold.complete();
+      await loggingOut;
       expect(await restoring, isNull);
       expect(inner.value, isNull);
       await expectLater(

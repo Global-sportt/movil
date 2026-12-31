@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icono de la pantalla de inicio de Android 12+: pelota de marca dentro del
+     tercio central para que el recorte circular del sistema no la corte. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,37.6 A16.4,16.4 0 0,1 70.4,54 A16.4,16.4 0 0,1 54,70.4 A16.4,16.4 0 0,1 37.6,54 A16.4,16.4 0 0,1 54,37.6 Z"
+        android:strokeColor="#FF63C21E"
+        android:strokeWidth="2.6" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,41.8 A12.2,12.2 0 0,1 66.2,54 A12.2,12.2 0 0,1 54,66.2 A12.2,12.2 0 0,1 41.8,54 A12.2,12.2 0 0,1 54,41.8 Z" />
+    <path
+        android:fillColor="#FF0B2B51"
+        android:pathData="M54,49.8 L58,52.7 L56.5,57.4 L51.5,57.4 L50,52.7 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,49.8 L54,42.8 M58,52.7 L65.2,50.2 M56.5,57.4 L61.2,63.4 M51.5,57.4 L46.8,63.4 M50,52.7 L42.8,50.2"
+        android:strokeColor="#FF0B2B51"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+</vector>

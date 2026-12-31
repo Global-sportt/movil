@@ -420,7 +420,7 @@ class _RegisterState extends ConsumerState<RegisterPage> {
                     prefixIcon: const Icon(Icons.lock_outline, size: 19),
                     hintText: 'Mínimo 12 caracteres',
                     suffixIcon: PasswordVisibilityToggle(
-                      visible: hide,
+                      visible: !hide,
                       onPressed: () => setState(() => hide = !hide),
                     ),
                   ),

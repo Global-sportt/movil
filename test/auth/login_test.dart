@@ -195,4 +195,152 @@ void main() {
     expect(find.text('Nombres'), findsOneWidget);
     expect(find.text('Cédula'), findsOneWidget);
   });
+
+  testWidgets('conserva el código si solo cambia el formato del número', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.enterText(find.byType(TextFormField).first, '3001234567');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Enviar código por WhatsApp'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Código de WhatsApp'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      '+57 300 123 4567',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Código de WhatsApp'), findsOneWidget);
+    expect(
+      backend.requests.where((request) => request.path == 'auth/whatsapp/code'),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('descarta el código cuando cambia el número', (tester) async {
+    await start(tester);
+    await tester.enterText(find.byType(TextFormField).first, '3001234567');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Enviar código por WhatsApp'),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '123456');
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).first, '3001234568');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Código de WhatsApp'), findsNothing);
+    expect(
+      find.widgetWithText(FilledButton, 'Enviar código por WhatsApp'),
+      findsOneWidget,
+    );
+    expect(
+      backend.requests.where(
+        (request) => request.path == 'auth/whatsapp/verify',
+      ),
+      isEmpty,
+    );
+  });
+
+  testWidgets('reenviar el código no exige el código anterior', (tester) async {
+    await start(tester);
+    await tester.enterText(find.byType(TextFormField).first, '3001234567');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Enviar código por WhatsApp'),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(TextButton, 'Reenviar código'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ingresa el código de 6 dígitos.'), findsNothing);
+    expect(
+      backend.requests.where((request) => request.path == 'auth/whatsapp/code'),
+      hasLength(2),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Ingresar con código'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ingresa el código de 6 dígitos.'), findsOneWidget);
+    expect(
+      backend.requests.where(
+        (request) => request.path == 'auth/whatsapp/verify',
+      ),
+      isEmpty,
+    );
+  });
+
+  testWidgets('el botón de visibilidad anuncia la acción correcta', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(find.byTooltip('Mostrar contraseña'), findsOneWidget);
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Mostrar contraseña'));
+    await tester.pump();
+
+    expect(find.byTooltip('Ocultar contraseña'), findsOneWidget);
+    expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+  });
+
+  testWidgets('la recuperación solo acepta correo y no habla de WhatsApp', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.widgetWithText(TextButton, 'Olvidé mi contraseña'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recupera tu cuenta'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField).first, '3001234567');
+    await tester.tap(find.widgetWithText(FilledButton, 'Enviar enlace'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ingresa un correo válido.'), findsOneWidget);
+    expect(
+      backend.requests.where(
+        (request) => request.path == 'auth/password/forgot',
+      ),
+      isEmpty,
+    );
+
+    backend.failRoute = 'auth/password/forgot';
+    backend.error = 503;
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'cliente@example.test',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Enviar enlace'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'No pudimos completar la solicitud. Intenta de nuevo en unos minutos.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('WhatsApp'), findsNothing);
+  });
+
+  testWidgets('un error del acceso por correo no menciona WhatsApp', (
+    tester,
+  ) async {
+    backend.failRoute = 'auth/login';
+    backend.error = 503;
+    await start(tester);
+    await signIn(tester);
+
+    expect(
+      find.text(
+        'No pudimos completar la solicitud. Intenta de nuevo en unos minutos.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('WhatsApp'), findsNothing);
+  });
 }

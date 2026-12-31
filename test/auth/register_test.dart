@@ -138,4 +138,16 @@ void main() {
     expect(find.text('Revisa tu correo'), findsNothing);
     expect(vault.value, isNull);
   });
+
+  testWidgets('el botón de visibilidad anuncia la acción correcta', (
+    tester,
+  ) async {
+    await openRegister(tester);
+    expect(find.byTooltip('Mostrar contraseña'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Mostrar contraseña'));
+    await tester.pump();
+
+    expect(find.byTooltip('Ocultar contraseña'), findsOneWidget);
+  });
 }

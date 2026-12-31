@@ -33,4 +33,13 @@ void main() {
     expect(usesWhatsAppCode(LoginIdentifierKind.email), isFalse);
     expect(usesWhatsAppCode(null), isFalse);
   });
+
+  test('la recuperación solo acepta correo', () {
+    expect(
+      loginIdentifierKind('cliente@example.test', emailOnly: true),
+      LoginIdentifierKind.email,
+    );
+    expect(loginIdentifierKind('3001234567', emailOnly: true), isNull);
+    expect(loginIdentifierKind('3001234567'), LoginIdentifierKind.phone);
+  });
 }

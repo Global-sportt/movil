@@ -23,10 +23,12 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginState extends ConsumerState<LoginPage> {
   final form = GlobalKey<FormState>();
+  final identifierField = GlobalKey<FormFieldState<String>>();
   final identifier = TextEditingController();
   final password = TextEditingController();
   final code = TextEditingController();
   bool busy = false, hide = true, sent = false, codeSent = false;
+  String? codePhone;
   String? error;
   String? notice;
 
@@ -45,14 +47,19 @@ class _LoginState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
-  LoginIdentifierKind? get kind => loginIdentifierKind(identifier.text);
+  LoginIdentifierKind? get kind =>
+      loginIdentifierKind(identifier.text, emailOnly: widget.recover);
   bool get whatsapp => !widget.recover && usesWhatsAppCode(kind);
 
   void _onIdentifierChanged() {
-    // Cambiar a correo (o corregir el número) descarta el código en curso.
-    if (!whatsapp && (codeSent || code.text.isNotEmpty)) {
+    // Cambiar de número (o salir del flujo del celular) descarta el código en
+    // curso; solo los cambios de formato del mismo número lo conservan.
+    final current = whatsapp ? normalizeLoginIdentifier(identifier.text) : null;
+    if ((codeSent || code.text.isNotEmpty || notice != null) &&
+        (current == null || current != codePhone)) {
       code.clear();
       codeSent = false;
+      codePhone = null;
       notice = null;
     }
     setState(() {});
@@ -65,7 +72,9 @@ class _LoginState extends ConsumerState<LoginPage> {
           ? 'Ingresa tu correo.'
           : 'Ingresa tu correo o tu celular.';
     }
-    if (loginIdentifierKind(input) != null) return null;
+    if (loginIdentifierKind(input, emailOnly: widget.recover) != null) {
+      return null;
+    }
     return widget.recover
         ? 'Ingresa un correo válido.'
         : 'Ingresa un correo válido o un celular de 10 dígitos que empiece por 3.';
@@ -82,9 +91,15 @@ class _LoginState extends ConsumerState<LoginPage> {
         code
             ? 'Tu cuenta no puede ingresar con código.'
             : 'Verifica tu correo y el estado de tu cuenta.',
-      404 || 501 => 'El acceso con código por WhatsApp aún no está disponible.',
+      404 || 501 =>
+        code
+            ? 'El acceso con código por WhatsApp aún no está disponible.'
+            : failure.message,
       429 => 'Demasiados intentos. Espera un momento.',
-      502 || 503 => 'No pudimos enviar el código por WhatsApp. Intenta de nuevo en unos minutos.',
+      502 || 503 =>
+        code
+            ? 'No pudimos enviar el código por WhatsApp. Intenta de nuevo en unos minutos.'
+            : 'No pudimos completar la solicitud. Intenta de nuevo en unos minutos.',
       _ => failure.message,
     };
   }
@@ -115,8 +130,9 @@ class _LoginState extends ConsumerState<LoginPage> {
   }
 
   Future<void> sendCode() async {
-    if (busy || !form.currentState!.validate()) return;
+    if (busy || identifierField.currentState?.validate() != true) return;
     FocusScope.of(context).unfocus();
+    final targetPhone = normalizeLoginIdentifier(identifier.text);
     setState(() {
       busy = true;
       error = null;
@@ -125,10 +141,11 @@ class _LoginState extends ConsumerState<LoginPage> {
     try {
       final message = await ref
           .read(sessionProvider.notifier)
-          .requestWhatsAppCode(normalizeLoginIdentifier(identifier.text));
+          .requestWhatsAppCode(targetPhone);
       if (mounted) {
         setState(() {
           codeSent = true;
+          codePhone = targetPhone;
           notice = message;
         });
       }
@@ -206,6 +223,7 @@ class _LoginState extends ConsumerState<LoginPage> {
                             ),
                             const SizedBox(height: 7),
                             TextFormField(
+                              key: identifierField,
                               controller: identifier,
                               enabled: !busy,
                               autofillHints: recover
@@ -311,6 +329,7 @@ class _LoginState extends ConsumerState<LoginPage> {
                                           ? null
                                           : () => setState(() {
                                               codeSent = false;
+                                              codePhone = null;
                                               code.clear();
                                               notice = null;
                                               error = null;
@@ -341,7 +360,7 @@ class _LoginState extends ConsumerState<LoginPage> {
                                   ),
                                   hintText: '••••••••',
                                   suffixIcon: PasswordVisibilityToggle(
-                                    visible: hide,
+                                    visible: !hide,
                                     onPressed: () =>
                                         setState(() => hide = !hide),
                                   ),

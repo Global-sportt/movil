@@ -37,7 +37,7 @@ class PasswordVisibilityToggle extends StatelessWidget {
     tooltip: visible ? 'Ocultar contraseña' : 'Mostrar contraseña',
     onPressed: onPressed,
     icon: Icon(
-      visible ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+      visible ? Icons.visibility_off_outlined : Icons.visibility_outlined,
       size: 20,
     ),
   );

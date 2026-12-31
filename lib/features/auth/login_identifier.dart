@@ -20,7 +20,8 @@ String normalizeLoginIdentifier(String raw) {
 /// Correo o celular colombiano de diez dígitos que empieza por 3.
 ///
 /// Devuelve `null` mientras el texto todavía no es un identificador válido.
-LoginIdentifierKind? loginIdentifierKind(String raw) {
+/// Con `emailOnly` (recuperación de contraseña) solo se acepta correo.
+LoginIdentifierKind? loginIdentifierKind(String raw, {bool emailOnly = false}) {
   final value = normalizeLoginIdentifier(raw);
   if (value.isEmpty) return null;
   if (RegExp(r'[a-zA-Z@]').hasMatch(value)) {
@@ -29,6 +30,7 @@ LoginIdentifierKind? loginIdentifierKind(String raw) {
         RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value);
     return email ? LoginIdentifierKind.email : null;
   }
+  if (emailOnly) return null;
   return RegExp(r'^3\d{9}$').hasMatch(value) ? LoginIdentifierKind.phone : null;
 }
 

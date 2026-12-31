@@ -293,6 +293,20 @@ final myBookingDetailProvider = FutureProvider.autoDispose
       retry: (_, _) => null,
     );
 
+/// Mantiene las vistas de reservas atadas a la sesión: al cambiar de usuario o
+/// cerrar sesión se descartan los datos y consultas pendientes del anterior.
+final bookingSessionScopeProvider = Provider<void>((ref) {
+  ref.listen(sessionProvider.select((state) => state.value?.id), (
+    previous,
+    next,
+  ) {
+    if (previous != next && (previous != null || next == null)) {
+      ref.invalidate(myBookingsProvider);
+      ref.invalidate(myBookingDetailProvider);
+    }
+  });
+});
+
 /// Acciones sobre reservas propias fuera del ciclo de vida de una pantalla:
 /// la sincronización tras cancelar corre aunque la vista se haya cerrado.
 class BookingActions {
@@ -304,6 +318,9 @@ class BookingActions {
       final cancelled = await _ref
           .read(myBookingsRepositoryProvider)
           .cancel(id);
+      // También el detalle: otra pantalla abierta durante la cancelación debe
+      // dejar de mostrar la reserva confirmada.
+      _ref.invalidate(myBookingDetailProvider(id));
       _syncList();
       return cancelled;
     } on Failure catch (error) {

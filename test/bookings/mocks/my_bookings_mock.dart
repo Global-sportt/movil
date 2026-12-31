@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:movil/core/api.dart';
 import 'package:movil/features/auth/session_repository.dart';
 import 'package:movil/features/auth/session_view_model.dart';
@@ -59,8 +60,9 @@ Json bookingsPageJson(
 }) => {'items': items, 'nextCursor': nextCursor, 'hasMore': hasMore};
 
 class FakeSession extends SessionViewModel {
-  FakeSession(this.role);
+  FakeSession(this.role, [this._userId = 'user-1']);
   final Role role;
+  String _userId;
   final posts = <({String path, Json body, Map<String, String>? headers})>[];
   final gets = <({String path, Json? params})>[];
   Future<Json> Function(String path, Json body, Map<String, String>? headers)?
@@ -68,12 +70,20 @@ class FakeSession extends SessionViewModel {
   Future<Object?> Function(String path, Json? params)? onGet;
 
   @override
-  Future<Session?> build() async => Session(
-    'user-1',
+  Future<Session?> build() async => _session();
+
+  Session _session() => Session(
+    _userId,
     'Alex',
     role,
     DateTime.now().add(const Duration(minutes: 15)),
   );
+
+  /// Cambia la identidad de la sesión como haría un cierre y nuevo ingreso.
+  void switchUser(String userId) {
+    _userId = userId;
+    state = AsyncData(_session());
+  }
 
   @override
   Future<T> post<T>(

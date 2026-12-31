@@ -106,6 +106,41 @@ void main() {
   });
 
   group('MyBookingsViewModel', () {
+    test(
+      'al cambiar de usuario se descartan los datos de la sesión anterior',
+      () async {
+        var activeUser = 'user-1';
+        var calls = 0;
+        final session = FakeSession(Role.customer)
+          ..onGet = (path, params) async {
+            calls++;
+            return bookingsPageJson([
+              bookingJson(
+                id: activeUser == 'user-1' ? upcomingId : historyId,
+                publicCode: 'RES-$calls',
+              ),
+            ]);
+          };
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [sessionProvider.overrideWith(() => session)],
+        );
+        addTearDown(container.dispose);
+        final subscription = container.listen(myBookingsProvider, (_, _) {});
+        addTearDown(subscription.close);
+        final scope = container.listen(bookingSessionScopeProvider, (_, _) {});
+        addTearDown(scope.close);
+        final first = await container.read(myBookingsProvider.future);
+        expect(first.items.single.id, upcomingId);
+        activeUser = 'user-2';
+        session.switchUser('user-2');
+        await Future<void>.delayed(Duration.zero);
+        final second = await container.read(myBookingsProvider.future);
+        expect(second.items.single.id, historyId);
+        expect(calls, 2);
+      },
+    );
+
     test('descarta la paginación que llega después de actualizar', () async {
       final repository = _ControlledRepository();
       final container = ProviderContainer(

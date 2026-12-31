@@ -191,6 +191,101 @@ void main() {
       throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
     );
   });
+
+  test(
+    'dos solicitudes con 401 comparten una renovación y reintentan',
+    () async {
+      final backend = _Backend();
+      final vault = MemoryVault()..value = oldRefresh;
+      final repository = SessionRepository(backend.api, vault);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(sessionProvider.future);
+      final vm = container.read(sessionProvider.notifier);
+      backend.requests.clear();
+      final refreshStarted = Completer<void>();
+      final refreshHold = Completer<void>();
+      backend.refreshStarted = refreshStarted;
+      backend.refreshHold = refreshHold;
+      final tokens = <String>[];
+      backend.onBookings = (options) async {
+        final token = options.headers['Authorization'] as String? ?? '';
+        tokens.add(token);
+        if (tokens.length <= 2) {
+          return (status: 401, data: {'status': 401, 'code': 'UNAUTHORIZED'});
+        }
+        return (
+          status: 200,
+          data: {'items': <Json>[], 'nextCursor': null, 'hasMore': false},
+        );
+      };
+      final first = vm.get<Object?>('me/bookings');
+      final second = vm.get<Object?>('me/bookings');
+      await refreshStarted.future;
+      refreshHold.complete();
+      await Future.wait([first, second]);
+      expect(backend.refreshes, 2);
+      expect(tokens, hasLength(4));
+      expect(
+        tokens.skip(2).every((token) => token == 'Bearer access-2'),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'una renovación iniciada antes de cerrar sesión no guarda acceso',
+    () async {
+      final inner = MemoryVault();
+      final vault = _DelayedReadVault(inner, 'refresh-viejo');
+      final repository = SessionRepository(_Backend().api, vault);
+      final started = Completer<void>();
+      final hold = Completer<void>();
+      vault.readStarted = started;
+      vault.readHold = hold;
+      final restoring = repository.restore();
+      await started.future;
+      await repository.logout();
+      hold.complete();
+      expect(await restoring, isNull);
+      expect(inner.value, isNull);
+      await expectLater(
+        repository.authedGet<Json>('me/bookings'),
+        throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+      );
+    },
+  );
+}
+
+class _DelayedReadVault implements Vault {
+  _DelayedReadVault(this._inner, this.token);
+  final MemoryVault _inner;
+  final String token;
+  Completer<void>? readStarted;
+  Completer<void>? readHold;
+  var _first = true;
+
+  @override
+  Future<String?> read() async {
+    if (_first) {
+      _first = false;
+      final started = readStarted;
+      if (started != null && !started.isCompleted) started.complete();
+      final hold = readHold;
+      if (hold != null) await hold.future;
+      return token;
+    }
+    return _inner.read();
+  }
+
+  @override
+  Future<void> save(String value) => _inner.save(value);
+
+  @override
+  Future<void> clear() => _inner.clear();
 }
 
 class _DelayedSaveVault implements Vault {

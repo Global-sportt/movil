@@ -99,3 +99,20 @@ String bookingErrorMessage(Object? error) =>
     error is Failure && error.status == 404
     ? 'Esa reserva ya no está disponible.'
     : errorMessage(error);
+
+/// Próximo instante en que una reserva activa termina y sale de Próximas.
+DateTime? nextUpcomingBoundary(Iterable<MyBooking> bookings, DateTime now) {
+  DateTime? next;
+  for (final booking in bookings) {
+    if (!isActiveBookingStatus(booking.status)) continue;
+    if (!booking.endsAt.isAfter(now)) continue;
+    if (next == null || booking.endsAt.isBefore(next)) next = booking.endsAt;
+  }
+  return next;
+}
+
+/// Próximo instante en que la reserva deja de ser cancelable por el Cliente.
+DateTime? nextCancelBoundary(MyBooking booking, DateTime now) {
+  if (!canCancelBooking(booking, now)) return null;
+  return booking.startsAt;
+}

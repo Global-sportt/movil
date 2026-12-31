@@ -288,7 +288,7 @@ void main() {
     expect(session.posts.single.body, isEmpty);
     expect(find.text('Cancelada'), findsOneWidget);
     expect(find.text('Cancelar reserva'), findsNothing);
-    expect(detailCalls, 1);
+    expect(detailCalls, 2);
     await tester.tap(find.byTooltip('Volver'));
     await tester.pumpAndSettle();
     expect(listCalls, 2);
@@ -400,6 +400,102 @@ void main() {
     await tester.tap(find.text('Historial'));
     await tester.pumpAndSettle();
     expect(find.text('Cancelada'), findsOneWidget);
+  });
+
+  testWidgets('al terminar la franja la reserva pasa a Historial', (
+    tester,
+  ) async {
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingsPageJson([
+        bookingJson(
+          startsAt: '2027-01-04T12:10:00.000Z',
+          endsAt: '2027-01-04T12:30:00.000Z',
+        ),
+      ]);
+    var now = fixedNow;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(() => session),
+          calendarClockProvider.overrideWithValue(() => now),
+        ],
+        child: const MaterialApp(home: MyBookingsPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Cancha Norte'), findsOneWidget);
+    now = DateTime.utc(2027, 1, 4, 12, 31);
+    await tester.pump(const Duration(minutes: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('No tienes reservas próximas.'), findsOneWidget);
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancha Norte'), findsOneWidget);
+  });
+
+  testWidgets(
+    'no cancela si la reserva inicia mientras el diálogo está abierto',
+    (tester) async {
+      var now = fixedNow;
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => bookingJson(
+          startsAt: '2027-01-04T12:10:00.000Z',
+          endsAt: '2027-01-04T13:00:00.000Z',
+        );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(() => session),
+            calendarClockProvider.overrideWithValue(() => now),
+          ],
+          child: const MaterialApp(
+            home: BookingDetailPage(bookingId: upcomingId),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Cancelar reserva'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar reserva'));
+      await tester.pump();
+      now = DateTime.utc(2027, 1, 4, 12, 11);
+      await tester.tap(find.text('Sí, cancelar'));
+      await tester.pumpAndSettle();
+      expect(session.posts, isEmpty);
+      expect(
+        find.text('La reserva ya comenzó y no se puede cancelar.'),
+        findsOneWidget,
+      );
+      expect(find.text('Cancelar reserva'), findsNothing);
+    },
+  );
+
+  testWidgets('el detalle oculta cancelar al llegar la hora de inicio', (
+    tester,
+  ) async {
+    var now = fixedNow;
+    final session = FakeSession(Role.customer)
+      ..onGet = (path, params) async => bookingJson(
+        startsAt: '2027-01-04T12:10:00.000Z',
+        endsAt: '2027-01-04T13:00:00.000Z',
+      );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(() => session),
+          calendarClockProvider.overrideWithValue(() => now),
+        ],
+        child: const MaterialApp(
+          home: BookingDetailPage(bookingId: upcomingId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelar reserva'), findsOneWidget);
+    now = DateTime.utc(2027, 1, 4, 12, 11);
+    await tester.pump(const Duration(minutes: 11));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelar reserva'), findsNothing);
   });
 
   group('entrada desde el inicio', () {

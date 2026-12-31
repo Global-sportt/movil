@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,6 +24,7 @@ class MyBookingsPage extends ConsumerStatefulWidget {
 class _MyBookingsPageState extends ConsumerState<MyBookingsPage>
     with WidgetsBindingObserver {
   _Scope _scope = _Scope.upcoming;
+  Timer? _boundary;
 
   @override
   void initState() {
@@ -31,8 +34,22 @@ class _MyBookingsPageState extends ConsumerState<MyBookingsPage>
 
   @override
   void dispose() {
+    _boundary?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Reclasifica la vista cuando la siguiente reserva activa termina.
+  void _scheduleBoundary(List<MyBooking> items) {
+    _boundary?.cancel();
+    final now = ref.read(calendarClockProvider)();
+    final next = nextUpcomingBoundary(items, now);
+    if (next == null) return;
+    final delay = next.difference(now);
+    if (delay.isNegative) return;
+    _boundary = Timer(delay, () {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -58,8 +75,14 @@ class _MyBookingsPageState extends ConsumerState<MyBookingsPage>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(bookingSessionScopeProvider);
     final bookings = ref.watch(myBookingsProvider);
     final now = ref.read(calendarClockProvider)();
+    if (bookings.hasValue) {
+      _scheduleBoundary(bookings.requireValue.items);
+    } else {
+      _boundary?.cancel();
+    }
     return Scaffold(
       backgroundColor: mist,
       appBar: AppBar(

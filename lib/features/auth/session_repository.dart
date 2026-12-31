@@ -97,9 +97,9 @@ class SessionRepository {
       _renewal ??= _refresh().whenComplete(() => _renewal = null);
 
   Future<Session?> _refresh() async {
+    final generation = _generation;
     final token = await _vault.read();
     if (token == null) return null;
-    final generation = _generation;
     try {
       return await _accept(
         await _api.post<Json>('auth/refresh', {

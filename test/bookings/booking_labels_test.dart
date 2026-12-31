@@ -142,4 +142,25 @@ void main() {
       const Failure(Problem.connection).message,
     );
   });
+
+  test('límites temporales para reclasificar y ocultar cancelación', () {
+    final booking = _booking();
+    expect(nextUpcomingBoundary([booking], fixedNow), booking.endsAt);
+    expect(nextUpcomingBoundary([booking], booking.endsAt), isNull);
+    expect(
+      nextUpcomingBoundary([_booking(status: 'cancelled')], fixedNow),
+      isNull,
+    );
+    final later = MyBooking.fromJson(
+      bookingJson(
+        id: 'later',
+        startsAt: '2027-01-06T15:00:00.000Z',
+        endsAt: '2027-01-06T16:00:00.000Z',
+      ),
+    );
+    expect(nextUpcomingBoundary([later, booking], fixedNow), booking.endsAt);
+    expect(nextCancelBoundary(booking, fixedNow), booking.startsAt);
+    expect(nextCancelBoundary(booking, booking.startsAt), isNull);
+    expect(nextCancelBoundary(_booking(status: 'cancelled'), fixedNow), isNull);
+  });
 }

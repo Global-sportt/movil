@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,8 +28,27 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
   MyBooking? _updated;
   bool _cancelling = false;
   String? _cancelError;
+  Timer? _boundary;
 
   bool get _validId => _uuidPattern.hasMatch(widget.bookingId);
+
+  @override
+  void dispose() {
+    _boundary?.cancel();
+    super.dispose();
+  }
+
+  /// Oculta la cancelación en cuanto llega la hora de inicio de la reserva.
+  void _scheduleBoundary(MyBooking booking, DateTime now) {
+    _boundary?.cancel();
+    final next = nextCancelBoundary(booking, now);
+    if (next == null) return;
+    final delay = next.difference(now);
+    if (delay.isNegative) return;
+    _boundary = Timer(delay, () {
+      if (mounted) setState(() {});
+    });
+  }
 
   Future<void> _confirmCancel(MyBooking booking) async {
     final confirmed = await showDialog<bool>(
@@ -51,6 +72,13 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    final now = ref.read(calendarClockProvider)();
+    if (!canCancelBooking(booking, now)) {
+      setState(() {
+        _cancelError = 'La reserva ya comenzó y no se puede cancelar.';
+      });
+      return;
+    }
     // La acción vive en un proveedor de la aplicación: la cancelación y su
     // sincronización de datos siguen aunque se cierre esta pantalla.
     final actions = ref.read(bookingActionsProvider);
@@ -97,9 +125,15 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
         ),
       );
     }
+    ref.watch(bookingSessionScopeProvider);
     final detail = ref.watch(myBookingDetailProvider(widget.bookingId));
     final known = _updated ?? detail.value;
     final now = ref.read(calendarClockProvider)();
+    if (known != null) {
+      _scheduleBoundary(known, now);
+    } else {
+      _boundary?.cancel();
+    }
     return Scaffold(
       backgroundColor: mist,
       appBar: AppBar(

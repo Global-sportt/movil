@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme.dart';
-import 'venue_banner.dart';
 import '../../core/api.dart';
+import '../../core/theme.dart';
 import '../auth/session_repository.dart';
 import '../auth/session_view_model.dart';
 import '../bookings/my_bookings_page.dart';
+import '../content/content_page.dart';
 import 'discovery_repository.dart';
+import 'venue_banner.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -49,6 +50,18 @@ class HomePage extends ConsumerWidget {
               user.name.isEmpty ? 'Bienvenido' : 'Hola, ${user.name}',
               style: Theme.of(context).textTheme.headlineSmall,
             ),
+            if (customer) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const NewsEventsPage(),
+                  ),
+                ),
+                icon: const Icon(Icons.campaign_outlined),
+                label: const Text('Noticias y eventos'),
+              ),
+            ],
             if (customer && area != null) ...[
               Align(
                 alignment: Alignment.centerLeft,

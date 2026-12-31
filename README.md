@@ -71,6 +71,20 @@ se vuelve a consultar `GET me/establishments`. Las membresías activas
 Una consulta fallida no concede permisos. Cerrar sesión elimina la credencial
 local antes de solicitar la revocación remota.
 
+El Cliente entra a **Mis reservas** desde el inicio. La vista consume
+`GET /me/bookings` con paginación por cursor (`limit`, `cursor`, `nextCursor`,
+`hasMore`), conserva el orden de la API y separa **Próximas** (estado activo y
+franja aún vigente) de **Historial** usando los estados e instantes recibidos.
+Cada tarjeta muestra cancha, sede, fecha, franja, estado y valor en la zona
+horaria y moneda del establecimiento; si la API todavía no envía las
+extensiones de la reserva se usan los respaldos del cliente web. El detalle
+consulta `GET /me/bookings/:id` y separa *Estado de la reserva* de *Estado del
+pago* (nunca da por pagada una reserva solo por estar confirmada). Cancelar
+solo se ofrece en reservas propias pendientes o confirmadas antes de su hora
+de inicio, pide confirmación y usa `POST /me/bookings/:id/cancel`; un 404 o 409
+recarga detalle y listado, y al cancelar se refrescan el listado y la
+disponibilidad de canchas. Al volver a la vista se actualizan los datos.
+
 Con permiso se consultan recomendaciones en `GET me/venues`. La selección
 manual usa `GET auth/residence-cities` y `GET public/establishments`
 con filtro de ciudad. La app mantiene el orden de la API y no calcula distancias.

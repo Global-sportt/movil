@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme.dart';
-import 'venue_banner.dart';
 import '../../core/api.dart';
+import '../../core/theme.dart';
 import '../auth/session_repository.dart';
 import '../auth/session_view_model.dart';
+import '../bookings/my_bookings_page.dart';
 import '../content/content_page.dart';
 import 'discovery_repository.dart';
+import 'venue_banner.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -20,8 +21,20 @@ class HomePage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: mist,
       appBar: AppBar(
-        title: const Brand(),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Brand(),
+        ),
         actions: [
+          if (customer)
+            IconButton(
+              tooltip: 'Mis reservas',
+              icon: const Icon(Icons.event_note_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const MyBookingsPage()),
+              ),
+            ),
           IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),

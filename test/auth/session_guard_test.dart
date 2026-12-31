@@ -335,6 +335,56 @@ void main() {
     expect(failed.value, same(initial));
     expect(backend.refreshes, 2);
   });
+
+  test(
+    'un fallo del temporizador no bloquea las renovaciones siguientes',
+    () async {
+      ({int status, Object? data}) unauthorized() =>
+          (status: 401, data: {'status': 401, 'code': 'UNAUTHORIZED'});
+      final backend = _Backend();
+      final vault = MemoryVault()..value = oldRefresh;
+      final repository = SessionRepository(backend.api, vault);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(sessionProvider.future);
+      final vm = container.read(sessionProvider.notifier);
+      backend.onBookings = (options) async => unauthorized();
+
+      // Un 401 que se repite tras renovar deja activo el bloqueo.
+      await expectLater(
+        vm.get<Object?>('me/bookings'),
+        throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+      );
+      expect(backend.refreshes, 2);
+      await expectLater(
+        vm.get<Object?>('me/bookings'),
+        throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+      );
+      expect(backend.refreshes, 2);
+
+      // El temporizador renueva en silencio y falla de forma transitoria.
+      backend.failRefresh = true;
+      await vm.refresh();
+      expect(container.read(sessionProvider).hasError, isFalse);
+      expect(backend.refreshes, 3);
+
+      // El siguiente 401 vuelve a renovar y la solicitud responde.
+      backend.failRefresh = false;
+      backend.onBookings = (options) async {
+        final token = options.headers['Authorization'] as String? ?? '';
+        if (token == 'Bearer access-2') return unauthorized();
+        return (
+          status: 200,
+          data: {'items': <Json>[], 'nextCursor': null, 'hasMore': false},
+        );
+      };
+      expect(await vm.get<Object?>('me/bookings'), isA<Json>());
+      expect(backend.refreshes, 4);
+    },
+  );
 }
 
 class _DelayedReadVault implements Vault {

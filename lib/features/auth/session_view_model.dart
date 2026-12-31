@@ -12,7 +12,7 @@ final sessionProvider = AsyncNotifierProvider<SessionViewModel, Session?>(
 class SessionViewModel extends AsyncNotifier<Session?> {
   Timer? _timer;
   bool _renewalBlocked = false;
-  Future<void>? _renewal;
+  Future<bool>? _renewal;
 
   /// Época de sesión: un cierre de sesión descarta renovaciones pendientes.
   int _epoch = 0;
@@ -44,18 +44,31 @@ class SessionViewModel extends AsyncNotifier<Session?> {
   }
 
   Future<void> refresh() async {
-    if (state.isLoading) return;
+    await _refreshInternal();
+  }
+
+  /// Renueva la sesión y devuelve si quedó una sesión válida.
+  Future<bool> _refreshInternal() async {
+    if (state.isLoading) return false;
     _timer?.cancel();
     final epoch = _epoch;
     // Con una sesión visible la renovación es silenciosa: cambiar a
-    // AsyncLoading haría que el router abandonara la pantalla actual.
-    if (state.value == null) state = const AsyncLoading();
+    // AsyncLoading o a error haría que el router abandonara la pantalla
+    // actual, incluso con una solicitud en curso.
+    final visible = state.value != null;
+    if (!visible) state = const AsyncLoading();
     final next = await AsyncValue.guard(ref.read(repositoryProvider).restore);
     // Un cierre de sesión durante la renovación descarta su resultado.
-    if (!ref.mounted || epoch != _epoch) return;
+    if (!ref.mounted || epoch != _epoch) return false;
+    if (next.hasError && visible) {
+      // Un fallo transitorio de renovación conserva la sesión visible para no
+      // desmontar la pantalla; la próxima solicitud con 401 reintentará.
+      return false;
+    }
     if (next.value != null) _renewalBlocked = false;
     _schedule(next.value);
     state = next;
+    return next.value != null;
   }
 
   Future<void> logout() async {
@@ -86,11 +99,11 @@ class SessionViewModel extends AsyncNotifier<Session?> {
       );
 
   /// Comparte una sola renovación entre las solicitudes que reciben 401.
-  Future<void> _renewSession() {
+  Future<bool> _renewSession() {
     final pending = _renewal;
     if (pending != null) return pending;
-    late final Future<void> future;
-    future = refresh().whenComplete(() {
+    late final Future<bool> future;
+    future = _refreshInternal().whenComplete(() {
       if (identical(_renewal, future)) _renewal = null;
     });
     _renewal = future;
@@ -112,8 +125,8 @@ class SessionViewModel extends AsyncNotifier<Session?> {
       if (current != null && latest.id != current.id) rethrow;
       if (identical(latest, current)) {
         if (_renewalBlocked && _renewal == null) rethrow;
-        await _renewSession();
-        if (!ref.mounted) rethrow;
+        final refreshed = await _renewSession();
+        if (!ref.mounted || !refreshed) rethrow;
         final renewed = state.value;
         if (renewed == null || (current != null && renewed.id != current.id)) {
           rethrow;

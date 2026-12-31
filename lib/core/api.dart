@@ -46,9 +46,13 @@ typedef Json = Map<String, dynamic>;
 enum Problem { connection, timeout, http, invalidData, storage }
 
 class Failure implements Exception {
-  const Failure(this.kind, [this.status]);
+  const Failure(this.kind, [this.status, this.code]);
   final Problem kind;
   final int? status;
+
+  /// Código de negocio que devuelve la API en el cuerpo del error, p. ej.
+  /// `SLOT_TAKEN` o `IDEMPOTENCY_KEY_REUSED`.
+  final String? code;
   String get message => switch (kind) {
     Problem.timeout => 'La solicitud tardó demasiado. Intenta de nuevo.',
     Problem.connection => 'No hay conexión con el servidor. Revisa tu red.',
@@ -67,18 +71,34 @@ class Failure implements Exception {
 String errorMessage(Object? error) =>
     error is Failure ? error.message : 'No pudimos completar la operación.';
 
+String? _problemCode(Object? data) {
+  if (data is! Map) return null;
+  final code = data['code'];
+  return code is String && code.trim().isNotEmpty ? code : null;
+}
+
 class Api {
   Api(this._dio);
   final Dio _dio;
-  Future<T> get<T>(String path, {String? token, Json? params}) =>
-      _send<T>(path, token: token, params: params);
-  Future<T> post<T>(String path, Json body) => _send<T>(path, body: body);
+  Future<T> get<T>(
+    String path, {
+    String? token,
+    Json? params,
+    Map<String, String>? headers,
+  }) => _send<T>(path, token: token, params: params, headers: headers);
+  Future<T> post<T>(
+    String path,
+    Json body, {
+    String? token,
+    Map<String, String>? headers,
+  }) => _send<T>(path, token: token, body: body, headers: headers);
 
   Future<T> _send<T>(
     String path, {
     String? token,
     Json? params,
     Json? body,
+    Map<String, String>? headers,
   }) async {
     final uri = Uri.parse(path);
     if (uri.isAbsolute ||
@@ -94,7 +114,10 @@ class Api {
         queryParameters: params,
         options: Options(
           method: body == null ? 'GET' : 'POST',
-          headers: {if (token != null) 'Authorization': 'Bearer $token'},
+          headers: {
+            if (token != null) 'Authorization': 'Bearer $token',
+            ...?headers,
+          },
         ),
       );
       final value = response.data;
@@ -108,6 +131,7 @@ class Api {
         DioExceptionType.badResponse => Failure(
           Problem.http,
           e.response?.statusCode,
+          _problemCode(e.response?.data),
         ),
         _ => const Failure(Problem.connection),
       };

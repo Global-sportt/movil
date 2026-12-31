@@ -21,6 +21,7 @@ class _Attempt {
     required this.slot,
     required this.method,
     required this.query,
+    required this.timezone,
   });
 
   final String key;
@@ -28,6 +29,11 @@ class _Attempt {
   final CourtSlot slot;
   final BookingPaymentMethod method;
   final CourtQuery query;
+
+  /// Zona horaria del establecimiento cuando se creó el intento. Se conserva
+  /// para mostrar la reserva recuperada con la hora de la sede aunque la fecha
+  /// visible haya cambiado y su disponibilidad no esté cargada.
+  final String? timezone;
   bool uncertain = false;
 }
 
@@ -431,7 +437,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
   Future<bool> _reconcilePending() async {
     final attempt = _attempt;
     if (attempt == null || !attempt.uncertain) return true;
-    final timezone = _timezone();
+    final timezone = attempt.timezone;
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -533,11 +539,11 @@ class _BookingPageState extends ConsumerState<BookingPage>
         slot: slot,
         method: method,
         query: query,
+        timezone: _timezone(),
       );
       _attempt = attempt;
     }
     final current = attempt;
-    final timezone = _timezone();
     final repository = ref.read(bookingRepositoryProvider);
     setState(() {
       _submitting = true;
@@ -561,7 +567,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
         if (previous != null) {
           if (!mounted) return;
           _attempt = null;
-          await _openConfirmation(previous, timezone);
+          await _openConfirmation(previous, current.timezone);
           return;
         }
         if (!mounted) return;
@@ -586,10 +592,10 @@ class _BookingPageState extends ConsumerState<BookingPage>
       );
       if (!mounted) return;
       _attempt = null;
-      await _openConfirmation(booking, timezone);
+      await _openConfirmation(booking, current.timezone);
     } on Failure catch (error) {
       if (!mounted) return;
-      await _handleFailure(error, repository, current, timezone);
+      await _handleFailure(error, repository, current, current.timezone);
     }
   }
 

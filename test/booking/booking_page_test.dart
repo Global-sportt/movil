@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:movil/core/api.dart';
 import 'package:movil/features/auth/session_repository.dart';
 import 'package:movil/features/auth/session_view_model.dart';
+import 'package:movil/features/booking/booking_confirmation_page.dart';
 import 'package:movil/features/booking/booking_page.dart';
 import 'package:movil/features/discovery/courts_section.dart';
 import 'package:movil/features/discovery/venue_page.dart';
@@ -576,6 +577,53 @@ void main() {
     expect(session.posts, hasLength(1));
     expect(find.text('Reserva confirmada'), findsOneWidget);
     expect(find.text('RES-0007'), findsOneWidget);
+  });
+
+  testWidgets('la reserva recuperada conserva la zona del intento', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    api.dayResponses[todayDate] = () async => dayJson(
+      todayDate,
+      slots: [slotJson(todayDate, hour: 15), slotJson(todayDate, hour: 18)],
+    );
+    // La fecha nueva queda cargando: su disponibilidad no tiene zona todavía.
+    final slowNextDay = Completer<Json>();
+    api.dayResponses[nextDate] = () => slowNextDay.future;
+    final session = FakeSession(Role.customer)
+      ..onPost = (path, body, headers) async {
+        throw const Failure(Problem.timeout);
+      }
+      ..onGet = (path, params) async => {
+        'items': [bookingJson(id: 'previa', publicCode: 'RES-0007')],
+        'nextCursor': null,
+        'hasMore': false,
+      };
+    await _pumpBooking(tester, api: api, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pump();
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(find.text(const Failure(Problem.timeout).message), findsOneWidget);
+
+    await tester.tap(find.byKey(_dayKey(nextDate)));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    // Cambiar el medio reconcilia el intento; la reserva recuperada se muestra
+    // con la zona del establecimiento guardada al crear el intento.
+    await tester.tap(find.text('Transferencia'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(
+      tester
+          .widget<BookingConfirmationPage>(find.byType(BookingConfirmationPage))
+          .timezone,
+      bookingTimezone,
+    );
+    slowNextDay.complete(dayJson(nextDate));
   });
 
   testWidgets('sin reserva previa el intento incierto se descarta al cambiar', (

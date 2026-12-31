@@ -6,6 +6,9 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/theme.dart';
+import '../auth/session_repository.dart';
+import '../auth/session_view_model.dart';
+import '../booking/booking_page.dart';
 import 'courts_repository.dart';
 
 const _weekdays = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
@@ -111,8 +114,9 @@ final calendarClockProvider = Provider<DateTime Function()>(
 );
 
 class CourtsSection extends ConsumerStatefulWidget {
-  const CourtsSection({required this.slug, super.key});
+  const CourtsSection({required this.slug, this.venueName = '', super.key});
   final String slug;
+  final String venueName;
 
   @override
   ConsumerState<CourtsSection> createState() => _CourtsSectionState();
@@ -185,6 +189,24 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
     setState(() => _date = _clamp(DateUtils.dateOnly(date)));
   }
 
+  Future<void> _book(Court court) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BookingPage(
+          slug: widget.slug,
+          spaceId: court.id,
+          spaceName: court.name,
+          venueName: widget.venueName,
+          initialDate: _date,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    // Al volver de la reserva (creada, pagada o cancelada) se renueva la
+    // disponibilidad de la ficha.
+    ref.invalidate(courtAvailabilityProvider(_query));
+  }
+
   Future<void> _pickDate() async {
     _refreshDay();
     final picked = await showDatePicker(
@@ -251,7 +273,12 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
                   ),
                 ],
               ),
-              data: (availability) => _Availability(availability: availability),
+              data: (availability) => _Availability(
+                availability: availability,
+                canBook:
+                    ref.watch(sessionProvider).value?.role == Role.customer,
+                onBook: _book,
+              ),
             ),
       ],
     );
@@ -259,8 +286,14 @@ class _CourtsSectionState extends ConsumerState<CourtsSection>
 }
 
 class _Availability extends StatelessWidget {
-  const _Availability({required this.availability});
+  const _Availability({
+    required this.availability,
+    required this.canBook,
+    required this.onBook,
+  });
   final CourtAvailability availability;
+  final bool canBook;
+  final ValueChanged<Court> onBook;
 
   @override
   Widget build(BuildContext context) {
@@ -274,16 +307,28 @@ class _Availability extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final court in availability.courts)
-          _CourtCard(court: court, timezone: availability.timezone),
+          _CourtCard(
+            court: court,
+            timezone: availability.timezone,
+            canBook: canBook,
+            onBook: onBook,
+          ),
       ],
     );
   }
 }
 
 class _CourtCard extends StatelessWidget {
-  const _CourtCard({required this.court, required this.timezone});
+  const _CourtCard({
+    required this.court,
+    required this.timezone,
+    required this.canBook,
+    required this.onBook,
+  });
   final Court court;
   final String timezone;
+  final bool canBook;
+  final ValueChanged<Court> onBook;
 
   @override
   Widget build(BuildContext context) {
@@ -341,6 +386,16 @@ class _CourtCard extends StatelessWidget {
                     _SlotChip(slot: slot, timezone: timezone),
                 ],
               ),
+            if (canBook) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: () => onBook(court),
+                  child: const Text('Reservar'),
+                ),
+              ),
+            ],
           ],
         ),
       ),

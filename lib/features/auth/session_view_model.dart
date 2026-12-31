@@ -11,7 +11,11 @@ final sessionProvider = AsyncNotifierProvider<SessionViewModel, Session?>(
 
 class SessionViewModel extends AsyncNotifier<Session?> {
   Timer? _timer;
-  bool _retriedUnauthorized = false;
+  bool _renewalBlocked = false;
+  Future<bool>? _renewal;
+
+  /// Época de sesión: un cierre de sesión descarta renovaciones pendientes.
+  int _epoch = 0;
 
   @override
   Future<Session?> build() async {
@@ -30,26 +34,49 @@ class SessionViewModel extends AsyncNotifier<Session?> {
   }
 
   Future<void> login(String email, String password) async {
+    _epoch++;
+    _renewalBlocked = false;
+    _renewal = null;
     final session = await ref.read(repositoryProvider).login(email, password);
     if (!ref.mounted) return;
-    _retriedUnauthorized = false;
     _schedule(session);
     state = AsyncData(session);
   }
 
   Future<void> refresh() async {
-    if (state.isLoading) return;
+    await _refreshInternal();
+  }
+
+  /// Renueva la sesión y devuelve si quedó una sesión válida.
+  Future<bool> _refreshInternal() async {
+    if (state.isLoading) return false;
     _timer?.cancel();
-    state = const AsyncLoading();
+    final epoch = _epoch;
+    // Con una sesión visible la renovación es silenciosa: cambiar a
+    // AsyncLoading o a error haría que el router abandonara la pantalla
+    // actual, incluso con una solicitud en curso.
+    final visible = state.value != null;
+    if (!visible) state = const AsyncLoading();
     final next = await AsyncValue.guard(ref.read(repositoryProvider).restore);
-    if (!ref.mounted) return;
+    // Un cierre de sesión durante la renovación descarta su resultado.
+    if (!ref.mounted || epoch != _epoch) return false;
+    if (next.hasError && visible) {
+      // Un fallo transitorio de renovación conserva la sesión visible para no
+      // desmontar la pantalla; la próxima solicitud con 401 reintentará.
+      return false;
+    }
+    if (next.value != null) _renewalBlocked = false;
     _schedule(next.value);
     state = next;
+    return next.value != null;
   }
 
   Future<void> logout() async {
     if (state.isLoading) return;
     _timer?.cancel();
+    _epoch++;
+    _renewalBlocked = false;
+    _renewal = null;
     state = const AsyncLoading();
     final next = await AsyncValue.guard<Session?>(() async {
       await ref.read(repositoryProvider).logout();
@@ -58,23 +85,62 @@ class SessionViewModel extends AsyncNotifier<Session?> {
     if (ref.mounted) state = next;
   }
 
-  Future<Json> nearby(Json params) async {
+  Future<Json> nearby(Json params) => get<Json>('me/venues', params: params);
+
+  /// GET autenticado con un único reintento tras renovar la sesión vencida.
+  Future<T> get<T>(String path, {Json? params}) => _authorized(
+    (repository) => repository.authedGet<T>(path, params: params),
+  );
+
+  /// POST autenticado; conserva la sesión y los encabezados al reintentar.
+  Future<T> post<T>(String path, Json body, {Map<String, String>? headers}) =>
+      _authorized(
+        (repository) => repository.authedPost<T>(path, body, headers: headers),
+      );
+
+  /// Comparte una sola renovación entre las solicitudes que reciben 401.
+  Future<bool> _renewSession() {
+    final pending = _renewal;
+    if (pending != null) return pending;
+    late final Future<bool> future;
+    future = _refreshInternal().whenComplete(() {
+      if (identical(_renewal, future)) _renewal = null;
+    });
+    _renewal = future;
+    return future;
+  }
+
+  Future<T> _authorized<T>(
+    Future<T> Function(SessionRepository repository) call,
+  ) async {
     final current = state.value;
+    T result;
     try {
-      final data = await ref.read(repositoryProvider).nearby(params);
-      if (ref.mounted && identical(current, state.value)) {
-        _retriedUnauthorized = false;
-      }
-      return data;
+      result = await call(ref.read(repositoryProvider));
     } on Failure catch (e) {
-      if (e.status == 401 &&
-          ref.mounted &&
-          identical(current, state.value) &&
-          !_retriedUnauthorized) {
-        _retriedUnauthorized = true;
-        await refresh();
+      if (e.status != 401 || !ref.mounted) rethrow;
+      final latest = state.value;
+      if (latest == null) rethrow;
+      // Un cambio de usuario invalida el reintento de la operación anterior.
+      if (current != null && latest.id != current.id) rethrow;
+      if (identical(latest, current)) {
+        if (_renewalBlocked && _renewal == null) rethrow;
+        final refreshed = await _renewSession();
+        if (!ref.mounted || !refreshed) rethrow;
+        final renewed = state.value;
+        if (renewed == null || (current != null && renewed.id != current.id)) {
+          rethrow;
+        }
       }
-      rethrow;
+      // Una sola repetición por solicitud con el token vigente.
+      try {
+        result = await call(ref.read(repositoryProvider));
+      } on Failure catch (repeat) {
+        if (repeat.status == 401) _renewalBlocked = true;
+        rethrow;
+      }
     }
+    _renewalBlocked = false;
+    return result;
   }
 }

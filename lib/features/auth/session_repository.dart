@@ -75,41 +75,85 @@ class SessionRepository {
   String? _access;
   Future<Session?>? _renewal;
 
+  /// Generación de sesión: un cierre o inicio de sesión invalida renovaciones
+  /// y aceptaciones que sigan en curso.
+  int _generation = 0;
+
+  /// Cola de operaciones sobre el almacén: las escrituras y limpiezas se
+  /// serializan y comprueban la generación dentro de la cola.
+  Future<void> _storage = Future<void>.value();
+
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final task = _storage.then((_) => action());
+    _storage = task.then<void>((_) {}, onError: (_, _) {});
+    return task;
+  }
+
+  Future<String?> _storedToken() => _serialize(_vault.read);
+
+  /// Guarda el token solo si la generación sigue vigente dentro de la cola.
+  Future<bool> _persist(int generation, String token) => _serialize(() async {
+    if (generation != _generation) return false;
+    await _vault.save(token);
+    return true;
+  });
+
   Future<Session> login(String email, String password) async {
+    _generation++;
+    _renewal = null;
+    final generation = _generation;
     final result = await _api.post<Json>('auth/login', {
       'email': email.trim(),
       'password': password,
       'client': 'mobile',
     });
-    return _accept(result, rotating: false);
+    return _accept(result, generation: generation, rotating: false);
   }
 
   Future<void> forgot(String email) async {
     await _api.post<Json>('auth/password/forgot', {'email': email.trim()});
   }
 
-  Future<Session?> restore() =>
-      _renewal ??= _refresh().whenComplete(() => _renewal = null);
+  Future<Session?> restore() {
+    final pending = _renewal;
+    if (pending != null) return pending;
+    late final Future<Session?> future;
+    future = _refresh().whenComplete(() {
+      if (identical(_renewal, future)) _renewal = null;
+    });
+    _renewal = future;
+    return future;
+  }
 
   Future<Session?> _refresh() async {
-    final token = await _vault.read();
-    if (token == null) return null;
+    final generation = _generation;
+    final token = await _storedToken();
+    if (token == null || generation != _generation) return null;
     try {
       return await _accept(
         await _api.post<Json>('auth/refresh', {
           'client': 'mobile',
           'refreshToken': token,
         }),
+        generation: generation,
       );
     } on Failure catch (e) {
       if (e.status != 401 && e.status != 403) rethrow;
-      await _vault.clear();
-      _access = null;
+      if (generation == _generation) {
+        _access = null;
+        await _serialize(() async {
+          if (generation == _generation) await _vault.clear();
+        });
+      }
       return null;
     }
   }
 
-  Future<Session> _accept(Json result, {bool rotating = true}) async {
+  Future<Session> _accept(
+    Json result, {
+    required int generation,
+    bool rotating = true,
+  }) async {
     final user = result['user'];
     final refresh = result['refreshToken'];
     final access = result['accessToken'];
@@ -127,14 +171,28 @@ class SessionRepository {
         !expires.isAfter(DateTime.now())) {
       throw const Failure(Problem.invalidData);
     }
+    // Un cierre de sesión durante la petición invalida este resultado.
+    if (generation != _generation) throw const Failure(Problem.http, 401);
     // El servidor ya rotó la credencial. Conservarla antes de otra petición.
-    if (rotating) await _vault.save(refresh);
+    if (rotating) {
+      final saved = await _persist(generation, refresh);
+      if (!saved || generation != _generation) {
+        throw const Failure(Problem.http, 401);
+      }
+    }
     final groups = await _api.get<List<dynamic>>(
       'me/establishments',
       token: access,
     );
     final role = resolveRole(groups);
-    if (!rotating) await _vault.save(refresh);
+    if (generation != _generation) throw const Failure(Problem.http, 401);
+    if (!rotating) {
+      final saved = await _persist(generation, refresh);
+      if (!saved || generation != _generation) {
+        throw const Failure(Problem.http, 401);
+      }
+    }
+    if (generation != _generation) throw const Failure(Problem.http, 401);
     _access = access;
     return Session(
       user['id'] as String,
@@ -144,16 +202,37 @@ class SessionRepository {
     );
   }
 
-  Future<Json> nearby(Json params) async {
+  Future<Json> nearby(Json params) async =>
+      authedGet<Json>('me/venues', params: params);
+
+  /// GET con la sesión vigente; la app lo expone a través del view model para
+  /// renovar el access token una sola vez si la API responde 401.
+  Future<T> authedGet<T>(String path, {Json? params}) async {
     final access = _access;
     if (access == null) throw const Failure(Problem.http, 401);
-    return _api.get<Json>('me/venues', params: params, token: access);
+    return _api.get<T>(path, params: params, token: access);
+  }
+
+  /// POST con la sesión vigente y encabezados propios (p. ej. Idempotency-Key).
+  Future<T> authedPost<T>(
+    String path,
+    Json body, {
+    Map<String, String>? headers,
+  }) async {
+    final access = _access;
+    if (access == null) throw const Failure(Problem.http, 401);
+    return _api.post<T>(path, body, token: access, headers: headers);
   }
 
   Future<void> logout() async {
-    final token = await _vault.read();
+    _generation++;
     _access = null;
-    await _vault.clear();
+    _renewal = null;
+    final token = await _serialize(() async {
+      final value = await _vault.read();
+      await _vault.clear();
+      return value;
+    });
     if (token != null) {
       try {
         await _api.post<Object?>('auth/logout', {'refreshToken': token});

@@ -81,6 +81,21 @@ y el precio exacto en la moneda del establecimiento. La fecha se puede cambiar
 con los controles del día o con el calendario; los estados de carga, error y
 reintento, la sede sin canchas y la cancha sin franjas tienen mensajes propios.
 
+El Cliente abre **Nueva reserva** desde una cancha de la sede. El selector de
+fechas consulta `GET public/establishments/:slug/availability` con `date` y
+`spaceId` (mantiene la cancha al cambiar de día) y marca cada día como *Con
+horarios*, *Sin horarios* o *Por consultar* solo después de consultarlo; una
+respuesta tardía de otro día no reemplaza las franjas visibles. Elegir fecha,
+franja libre y medio de pago (efectivo o transferencia) crea la reserva con
+`POST bookings` enviando `spaceId`, los límites ISO exactos, `paymentMethod` y
+un `Idempotency-Key` por intento. Ante un fallo de red se reintenta la misma
+solicitud con la misma clave; ante `409 SLOT_TAKEN` se avisa, se limpia la
+franja y se renueva la disponibilidad; ante `409 IDEMPOTENCY_KEY_REUSED` se
+busca la reserva previa en `GET me/bookings` y no se crea otra. La confirmación
+muestra el estado devuelto por el servidor, el código, la fecha/hora en la zona
+del establecimiento y el total en su moneda. La app solo muestra acciones de
+reserva propias del Cliente y nunca expone aprobación, denegación ni recaudo.
+
 ## Calidad
 
 ```sh

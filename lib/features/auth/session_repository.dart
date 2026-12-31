@@ -114,6 +114,38 @@ class SessionRepository {
     await _api.post<Json>('auth/password/forgot', {'email': email.trim()});
   }
 
+  /// Pide a la API un código de un solo uso por WhatsApp para el celular.
+  ///
+  /// `POST auth/whatsapp/code` recibe solo el celular y responde 202 con un
+  /// mensaje genérico: no revela si el número tiene cuenta. El código vence a
+  /// los 15 minutos y se valida en `POST auth/whatsapp/verify`.
+  Future<String> requestWhatsAppCode(String phone) async {
+    final result = await _api.post<Json>('auth/whatsapp/code', {
+      'phone': phone,
+    });
+    final message = result['message'];
+    return message is String && message.trim().isNotEmpty
+        ? message
+        : 'Si el celular tiene una cuenta activa, enviamos un código por WhatsApp.';
+  }
+
+  /// Valida el código de WhatsApp y abre la sesión igual que el login.
+  ///
+  /// `POST auth/whatsapp/verify` con `{ phone, code, client: 'mobile' }`
+  /// responde la misma sesión que `auth/login` (access token, refresh token y
+  /// usuario).
+  Future<Session> loginWithWhatsAppCode(String phone, String code) async {
+    _generation++;
+    _renewal = null;
+    final generation = _generation;
+    final result = await _api.post<Json>('auth/whatsapp/verify', {
+      'phone': phone,
+      'code': code.trim(),
+      'client': 'mobile',
+    });
+    return _accept(result, generation: generation, rotating: false);
+  }
+
   Future<Session?> restore() {
     final pending = _renewal;
     if (pending != null) return pending;

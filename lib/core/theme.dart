@@ -55,34 +55,24 @@ ThemeData appTheme() {
   );
 }
 
+/// Logotipo oficial de Global Sport.
+///
+/// `dark` usa la versión blanca y lima para fondos azul marino (encabezado del
+/// acceso y llamada a la acción); la versión clara usa el lockup azul sobre
+/// fondos claros (barras de la app).
 class Brand extends StatelessWidget {
   const Brand({super.key, this.dark = false});
   final bool dark;
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 34,
-        height: 34,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Image.asset('assets/logo.png', excludeFromSemantics: true),
-      ),
-      const SizedBox(width: 9),
-      Text(
-        'Global Sport',
-        style: TextStyle(
-          fontWeight: FontWeight.w900,
-          fontSize: 19,
-          letterSpacing: -.6,
-          color: dark ? Colors.white : navy,
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => Semantics(
+    image: true,
+    label: 'Global Sport',
+    child: Image.asset(
+      dark ? 'assets/logo-white.png' : 'assets/logo-wordmark.png',
+      height: dark ? 30 : 26,
+      excludeFromSemantics: true,
+      fit: BoxFit.contain,
+    ),
   );
 }
 

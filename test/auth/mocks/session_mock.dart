@@ -84,13 +84,25 @@ class MockBackend {
               return;
             }
             final Object? data = switch (options.path) {
-              'auth/login' || 'auth/refresh' => sessionBody(),
+              'auth/login' ||
+              'auth/refresh' ||
+              'auth/whatsapp/verify' => sessionBody(),
               'auth/providers' => {'password': true, 'google': false},
               'auth/logout' => null,
               'auth/password/forgot' => {'message': 'ok'},
+              'auth/whatsapp/code' => {
+                'message': 'Si el celular tiene una cuenta activa, enviamos un código por WhatsApp. Vence en 15 minutos.',
+              },
+              'auth/register' => {
+                'message': 'Revisa tu correo para verificar la cuenta.',
+              },
               'me/establishments' => memberships,
               'auth/residence-cities' => [
-                {'name': city, 'department': 'Valle del Cauca'},
+                {
+                  'code': '76001',
+                  'name': city,
+                  'department': 'Valle del Cauca',
+                },
               ],
               'public/establishments' || 'me/venues' => feed(),
               'public/establishments/cancha-central' => {

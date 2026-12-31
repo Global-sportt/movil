@@ -34,6 +34,28 @@ void main() {
     expect(vault.value, isNull);
     expect(backend.requests.last.path, 'auth/logout');
   });
+  test('el código de WhatsApp abre sesión y guarda el refresh', () async {
+    final session = await repository.loginWithWhatsAppCode(
+      '3001234567',
+      ' 123456 ',
+    );
+    expect(session.role, Role.customer);
+    expect(backend.requests.first.path, 'auth/whatsapp/verify');
+    expect(backend.requests.first.data, {
+      'phone': '3001234567',
+      'code': '123456',
+      'client': 'mobile',
+    });
+    expect(vault.value, newRefresh);
+  });
+  test('la solicitud del código envía solo el celular', () async {
+    expect(
+      await repository.requestWhatsAppCode('3001234567'),
+      'Si el celular tiene una cuenta activa, enviamos un código por WhatsApp. Vence en 15 minutos.',
+    );
+    expect(backend.requests.single.path, 'auth/whatsapp/code');
+    expect(backend.requests.single.data, {'phone': '3001234567'});
+  });
   test('solo las membresías activas habilitan acceso a gestión', () {
     expect(
       resolveRole([membership('owner', status: 'suspended')]),

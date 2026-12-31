@@ -5,9 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../../core/api.dart';
 import '../../core/theme.dart';
 import 'header.dart';
+import 'login_identifier.dart';
 import 'session_repository.dart';
 import 'session_view_model.dart';
 
+/// Acceso a Global Sport.
+///
+/// El campo de identificador acepta correo (contraseña) o celular, que ingresa
+/// con un código de un solo uso enviado por WhatsApp.
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key, this.recover = false});
   final bool recover;
@@ -17,15 +22,70 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginState extends ConsumerState<LoginPage> {
   final form = GlobalKey<FormState>();
-  final email = TextEditingController();
+  final identifier = TextEditingController();
   final password = TextEditingController();
-  bool busy = false, hide = true, sent = false;
+  final code = TextEditingController();
+  bool busy = false, hide = true, sent = false, codeSent = false;
   String? error;
+  String? notice;
+
+  @override
+  void initState() {
+    super.initState();
+    identifier.addListener(_onIdentifierChanged);
+  }
+
   @override
   void dispose() {
-    email.dispose();
+    identifier.removeListener(_onIdentifierChanged);
+    identifier.dispose();
     password.dispose();
+    code.dispose();
     super.dispose();
+  }
+
+  LoginIdentifierKind? get kind => loginIdentifierKind(identifier.text);
+  bool get whatsapp => !widget.recover && usesWhatsAppCode(kind);
+
+  void _onIdentifierChanged() {
+    // Cambiar a correo (o corregir el número) descarta el código en curso.
+    if (!whatsapp && (codeSent || code.text.isNotEmpty)) {
+      code.clear();
+      codeSent = false;
+      notice = null;
+    }
+    setState(() {});
+  }
+
+  String? _validateIdentifier(String? value) {
+    final input = value ?? '';
+    if (input.trim().isEmpty) {
+      return widget.recover
+          ? 'Ingresa tu correo.'
+          : 'Ingresa tu correo o tu celular.';
+    }
+    if (loginIdentifierKind(input) != null) return null;
+    return widget.recover
+        ? 'Ingresa un correo válido.'
+        : 'Ingresa un correo válido o un celular de 10 dígitos que empiece por 3.';
+  }
+
+  String _failureMessage(Failure failure, {required bool code}) {
+    if (failure.kind != Problem.http) return failure.message;
+    return switch (failure.status) {
+      400 || 401 || 422 =>
+        code
+            ? 'Código incorrecto o vencido.'
+            : 'Correo o contraseña incorrectos.',
+      403 =>
+        code
+            ? 'Tu cuenta no puede ingresar con código.'
+            : 'Verifica tu correo y el estado de tu cuenta.',
+      404 || 501 => 'El acceso con código por WhatsApp aún no está disponible.',
+      429 => 'Demasiados intentos. Espera un momento.',
+      502 || 503 => 'No pudimos enviar el código por WhatsApp. Intenta de nuevo en unos minutos.',
+      _ => failure.message,
+    };
   }
 
   Future<void> submit() async {
@@ -34,27 +94,66 @@ class _LoginState extends ConsumerState<LoginPage> {
     setState(() {
       busy = true;
       error = null;
+      notice = null;
       sent = false;
     });
     try {
       if (widget.recover) {
-        await ref.read(repositoryProvider).forgot(email.text);
+        await ref.read(repositoryProvider).forgot(identifier.text);
         if (mounted) setState(() => sent = true);
       } else {
         await ref
             .read(sessionProvider.notifier)
-            .login(email.text, password.text);
+            .login(normalizeLoginIdentifier(identifier.text), password.text);
       }
     } on Failure catch (e) {
+      if (mounted) setState(() => error = _failureMessage(e, code: false));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> sendCode() async {
+    if (busy || !form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = true;
+      error = null;
+      notice = null;
+    });
+    try {
+      final message = await ref
+          .read(sessionProvider.notifier)
+          .requestWhatsAppCode(normalizeLoginIdentifier(identifier.text));
       if (mounted) {
-        setState(
-          () => error = switch (e.status) {
-            401 => 'Correo o contraseña incorrectos.',
-            403 => 'Verifica tu correo y el estado de tu cuenta.',
-            _ => e.message,
-          },
-        );
+        setState(() {
+          codeSent = true;
+          notice = message;
+        });
       }
+    } on Failure catch (e) {
+      if (mounted) setState(() => error = _failureMessage(e, code: true));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> verifyCode() async {
+    if (busy || !form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await ref
+          .read(sessionProvider.notifier)
+          .loginWithWhatsAppCode(
+            normalizeLoginIdentifier(identifier.text),
+            code.text,
+          );
+    } on Failure catch (e) {
+      if (mounted) setState(() => error = _failureMessage(e, code: true));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -63,6 +162,7 @@ class _LoginState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final recover = widget.recover;
+    final withWhatsApp = whatsapp;
     return Scaffold(
       body: SafeArea(
         top: false,
@@ -95,41 +195,135 @@ class _LoginState extends ConsumerState<LoginPage> {
                             Text(
                               recover
                                   ? 'Te enviaremos un enlace para restablecer tu contraseña.'
-                                  : 'Ingresa con tu cuenta de Global Sport.',
+                                  : 'Ingresa con tu correo o tu celular.',
                               style: const TextStyle(color: Color(0xff476584)),
                             ),
                             const SizedBox(height: 25),
-                            const Text(
-                              'Correo electrónico',
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                            Text(
+                              recover
+                                  ? 'Correo electrónico'
+                                  : 'Correo o celular',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             const SizedBox(height: 7),
                             TextFormField(
-                              controller: email,
+                              controller: identifier,
                               enabled: !busy,
-                              autofillHints: const [AutofillHints.email],
-                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: recover
+                                  ? const [AutofillHints.email]
+                                  : const [AutofillHints.username],
+                              keyboardType: recover
+                                  ? TextInputType.emailAddress
+                                  : TextInputType.text,
                               autocorrect: false,
-                              textInputAction: recover
+                              textInputAction: withWhatsApp || recover
                                   ? TextInputAction.done
                                   : TextInputAction.next,
-                              decoration: const InputDecoration(
-                                prefixIcon: Icon(Icons.mail_outline, size: 19),
-                                hintText: 'tu@correo.com',
+                              decoration: InputDecoration(
+                                prefixIcon: Icon(
+                                  withWhatsApp
+                                      ? Icons.badge_outlined
+                                      : Icons.mail_outline,
+                                  size: 19,
+                                ),
+                                hintText: recover
+                                    ? 'tu@correo.com'
+                                    : 'Correo o celular',
                               ),
-                              validator: (value) {
-                                final input = value?.trim() ?? '';
-                                return input.length <= 254 &&
-                                        RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                            .hasMatch(input)
-                                    ? null
-                                    : 'Ingresa un correo válido.';
-                              },
-                              onFieldSubmitted: recover
+                              validator: _validateIdentifier,
+                              onFieldSubmitted: withWhatsApp
+                                  ? (_) => sendCode()
+                                  : recover
                                   ? (_) => submit()
                                   : null,
                             ),
-                            if (!recover) ...[
+                            if (withWhatsApp) ...[
+                              if (!codeSent) ...[
+                                const SizedBox(height: 16),
+                                const Text(
+                                  'Te enviaremos un código de 6 dígitos por WhatsApp para ingresar.',
+                                  style: TextStyle(color: Color(0xff476584)),
+                                ),
+                                const SizedBox(height: 18),
+                                FilledButton.icon(
+                                  onPressed: busy ? null : sendCode,
+                                  iconAlignment: IconAlignment.end,
+                                  icon: busy
+                                      ? const _Spinner()
+                                      : const Icon(Icons.chat_outlined),
+                                  label: Text(
+                                    busy
+                                        ? 'Enviando…'
+                                        : 'Enviar código por WhatsApp',
+                                  ),
+                                ),
+                              ] else ...[
+                                const SizedBox(height: 18),
+                                const Text(
+                                  'Código de WhatsApp',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 7),
+                                TextFormField(
+                                  controller: code,
+                                  enabled: !busy,
+                                  autofillHints: const [
+                                    AutofillHints.oneTimeCode,
+                                  ],
+                                  keyboardType: TextInputType.number,
+                                  maxLength: 6,
+                                  decoration: const InputDecoration(
+                                    prefixIcon: Icon(
+                                      Icons.lock_outline,
+                                      size: 19,
+                                    ),
+                                    hintText: '••••••',
+                                    counterText: '',
+                                  ),
+                                  validator: (value) =>
+                                      RegExp(r'^\d{6}$')
+                                          .hasMatch(value?.trim() ?? '')
+                                      ? null
+                                      : 'Ingresa el código de 6 dígitos.',
+                                  onFieldSubmitted: (_) => verifyCode(),
+                                ),
+                                const SizedBox(height: 6),
+                                FilledButton.icon(
+                                  onPressed: busy ? null : verifyCode,
+                                  iconAlignment: IconAlignment.end,
+                                  icon: busy
+                                      ? const _Spinner()
+                                      : const Icon(Icons.arrow_forward),
+                                  label: Text(
+                                    busy
+                                        ? 'Ingresando…'
+                                        : 'Ingresar con código',
+                                  ),
+                                ),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    TextButton(
+                                      onPressed: busy ? null : sendCode,
+                                      child: const Text('Reenviar código'),
+                                    ),
+                                    TextButton(
+                                      onPressed: busy
+                                          ? null
+                                          : () => setState(() {
+                                              codeSent = false;
+                                              code.clear();
+                                              notice = null;
+                                              error = null;
+                                            }),
+                                      child: const Text('Cambiar número'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ] else if (!recover) ...[
                               const SizedBox(height: 18),
                               const Text(
                                 'Contraseña',
@@ -186,29 +380,42 @@ class _LoginState extends ConsumerState<LoginPage> {
                                 'Si el correo está registrado, recibirás las instrucciones.',
                                 error: false,
                               ),
-                            FilledButton.icon(
-                              onPressed: busy ? null : submit,
-                              iconAlignment: IconAlignment.end,
-                              icon: busy
-                                  ? const SizedBox.square(
-                                      dimension: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.arrow_forward),
-                              label: Text(
-                                busy
-                                    ? 'Enviando…'
-                                    : recover
-                                    ? 'Enviar enlace'
-                                    : 'Iniciar sesión',
+                            if (notice != null) Notice(notice!, error: false),
+                            if (!withWhatsApp)
+                              FilledButton.icon(
+                                onPressed: busy ? null : submit,
+                                iconAlignment: IconAlignment.end,
+                                icon: busy
+                                    ? const _Spinner()
+                                    : const Icon(Icons.arrow_forward),
+                                label: Text(
+                                  busy
+                                      ? 'Enviando…'
+                                      : recover
+                                      ? 'Enviar enlace'
+                                      : 'Iniciar sesión',
+                                ),
                               ),
-                            ),
                             if (recover)
                               TextButton(
-                                onPressed: () => context.go('/login'),
+                                onPressed: busy
+                                    ? null
+                                    : () => context.go('/login'),
                                 child: const Text('Volver al inicio de sesión'),
+                              )
+                            else
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const Text('¿No tienes cuenta?'),
+                                  TextButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () => context.push('/registro'),
+                                    child: const Text('Crear usuario'),
+                                  ),
+                                ],
                               ),
                             TextButton.icon(
                               onPressed: busy
@@ -230,4 +437,13 @@ class _LoginState extends ConsumerState<LoginPage> {
       ),
     );
   }
+}
+
+class _Spinner extends StatelessWidget {
+  const _Spinner();
+  @override
+  Widget build(BuildContext context) => const SizedBox.square(
+    dimension: 18,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
 }

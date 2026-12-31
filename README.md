@@ -1,9 +1,10 @@
 # Global Sport · móvil
 
 Aplicación para Android e iOS. Identificador provisional `com.globalsport.movil`.
-El primer flujo cubre inicio de sesión por correo, recuperación de contraseña,
-elección de ubicación y consulta inicial de sedes. Los perfiles de gestión
-tienen una pantalla de acceso propia que remite al portal web.
+El primer flujo cubre creación de usuario, inicio de sesión con correo o
+celular (código por WhatsApp), recuperación de contraseña, elección de ubicación
+y consulta inicial de sedes. Los perfiles de gestión tienen una pantalla de
+acceso propia que remite al portal web.
 
 ## Requisitos
 
@@ -80,6 +81,39 @@ para la fecha elegida y muestra cada cancha activa con sus franjas disponibles
 y el precio exacto en la moneda del establecimiento. La fecha se puede cambiar
 con los controles del día o con el calendario; los estados de carga, error y
 reintento, la sede sin canchas y la cancha sin franjas tienen mensajes propios.
+
+## Acceso, registro y código por WhatsApp
+
+La pantalla de acceso tiene un solo campo para **correo o celular**:
+
+- Un correo ingresa con contraseña (`POST auth/login`).
+- Un celular (10 dígitos, empieza por 3; se acepta `+57`) pide un código de 6
+  dígitos por WhatsApp: `POST auth/whatsapp/code` con `{ phone }` —solo el
+  celular— y, al verificarlo, `POST auth/whatsapp/verify` con
+  `{ phone, code, client: 'mobile' }`, que responde la misma sesión que
+  `auth/login` (access token, refresh token y usuario). El código vence a los 15
+  minutos, sirve una sola vez y la API solo lo envía si el celular tiene una
+  cuenta activa (la respuesta es genérica en cualquier caso). La API exige un
+  celular, así que una cédula no abre este flujo. Toda la superficie HTTP vive en
+  `lib/features/auth/session_repository.dart` y los identificadores se normalizan
+  y clasifican en `lib/features/auth/login_identifier.dart`.
+
+El enlace **Crear usuario** abre `/registro`
+(`lib/features/auth/register_page.dart`), que replica el formulario del portal
+web y el DTO `RegisterDto`: nombres, apellidos, cédula, correo, fecha de
+nacimiento (mayor de 13 años), sexo, dirección, ciudad DIVIPOLA de
+`GET auth/residence-cities` y contraseña de 12 a 128 caracteres. Envía
+`POST auth/register` y recuerda que el primer ingreso exige verificar el correo.
+`RegisterInput` y el catálogo de ciudades viven en
+`lib/features/auth/register_repository.dart`.
+
+La marca usa los recursos oficiales de Global Sport: `assets/logo.png` (icono),
+`assets/logo-wordmark.png` (lockup azul para fondos claros) y
+`assets/logo-white.png` (lockup blanco y lima para fondos azul marino, como el
+encabezado del acceso). El splash de Android
+(`android/app/src/main/res/drawable*/launch_logo.png` y
+`launch_background.xml`) y el de iOS (`LaunchImage.imageset` y
+`LaunchScreen.storyboard`) muestran el logo blanco sobre el azul de la marca.
 
 ## Calidad
 

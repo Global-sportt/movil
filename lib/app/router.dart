@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/api.dart';
 import '../features/auth/login_page.dart';
+import '../features/auth/register_page.dart';
 import '../features/auth/session_repository.dart';
 import '../features/auth/session_view_model.dart';
 import '../features/connection/connection.dart';
@@ -16,7 +17,9 @@ String? redirectFor(String path, AsyncValue<Session?> session, bool selected) {
   if (session.isLoading || session.hasError) return path == '/' ? null : '/';
   final role = session.value?.role;
   if (role == null) {
-    return path == '/login' || path == '/recuperar' ? null : '/login';
+    return path == '/login' || path == '/recuperar' || path == '/registro'
+        ? null
+        : '/login';
   }
   final destination = switch (role) {
     Role.owner => '/dueno',
@@ -40,6 +43,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/', builder: (_, _) => const _Startup()),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+      GoRoute(path: '/registro', builder: (_, _) => const RegisterPage()),
       GoRoute(
         path: '/recuperar',
         builder: (_, _) => const LoginPage(recover: true),

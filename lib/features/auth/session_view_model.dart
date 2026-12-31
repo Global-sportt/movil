@@ -37,6 +37,19 @@ class SessionViewModel extends AsyncNotifier<Session?> {
     state = AsyncData(session);
   }
 
+  Future<String> requestWhatsAppCode(String identifier) =>
+      ref.read(repositoryProvider).requestWhatsAppCode(identifier);
+
+  Future<void> loginWithWhatsAppCode(String identifier, String code) async {
+    final session = await ref
+        .read(repositoryProvider)
+        .loginWithWhatsAppCode(identifier, code);
+    if (!ref.mounted) return;
+    _retriedUnauthorized = false;
+    _schedule(session);
+    state = AsyncData(session);
+  }
+
   Future<void> refresh() async {
     if (state.isLoading) return;
     _timer?.cancel();

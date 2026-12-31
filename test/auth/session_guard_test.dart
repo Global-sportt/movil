@@ -14,6 +14,7 @@ typedef _Answer = ({int status, Object? data});
 class _Backend {
   final requests = <RequestOptions>[];
   int refreshes = 0;
+  bool failRefresh = false;
   Completer<void>? refreshHold;
   Completer<void>? refreshStarted;
   Future<_Answer> Function(RequestOptions options)? onBookings;
@@ -27,6 +28,15 @@ class _Backend {
             switch (options.path) {
               case 'auth/refresh':
                 refreshes++;
+                if (failRefresh) {
+                  handler.reject(
+                    DioException(
+                      requestOptions: options,
+                      type: DioExceptionType.connectionError,
+                    ),
+                  );
+                  return;
+                }
                 final access = 'access-$refreshes';
                 final started = refreshStarted;
                 if (started != null && !started.isCompleted) started.complete();
@@ -261,6 +271,70 @@ void main() {
       );
     },
   );
+
+  test(
+    'una renovación silenciosa fallida conserva la sesión y permite reintentar',
+    () async {
+      final backend = _Backend();
+      final vault = MemoryVault()..value = oldRefresh;
+      final repository = SessionRepository(backend.api, vault);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [repositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(sessionProvider.future);
+      final vm = container.read(sessionProvider.notifier);
+      final initial = container.read(sessionProvider).value;
+      backend.failRefresh = true;
+      await vm.refresh();
+      final failed = container.read(sessionProvider);
+      expect(failed.hasError, isFalse);
+      expect(failed.value, same(initial));
+      expect(vault.value, isNotNull);
+      backend.failRefresh = false;
+      final tokens = <String>[];
+      backend.onBookings = (options) async {
+        tokens.add(options.headers['Authorization'] as String? ?? '');
+        if (tokens.length == 1) {
+          return (status: 401, data: {'status': 401, 'code': 'UNAUTHORIZED'});
+        }
+        return (
+          status: 200,
+          data: {'items': <Json>[], 'nextCursor': null, 'hasMore': false},
+        );
+      };
+      expect(await vm.get<Object?>('me/bookings'), isA<Json>());
+      expect(tokens, ['Bearer access-1', 'Bearer access-3']);
+      expect(container.read(sessionProvider).value, isNot(same(initial)));
+      expect(backend.refreshes, 3);
+    },
+  );
+
+  test('un 401 con renovación fallida no publica error de sesión', () async {
+    final backend = _Backend();
+    final vault = MemoryVault()..value = oldRefresh;
+    final repository = SessionRepository(backend.api, vault);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [repositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(sessionProvider.future);
+    final vm = container.read(sessionProvider.notifier);
+    final initial = container.read(sessionProvider).value;
+    backend.failRefresh = true;
+    backend.onBookings = (options) async =>
+        (status: 401, data: {'status': 401, 'code': 'UNAUTHORIZED'});
+    await expectLater(
+      vm.get<Object?>('me/bookings'),
+      throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+    );
+    final failed = container.read(sessionProvider);
+    expect(failed.hasError, isFalse);
+    expect(failed.value, same(initial));
+    expect(backend.refreshes, 2);
+  });
 }
 
 class _DelayedReadVault implements Vault {

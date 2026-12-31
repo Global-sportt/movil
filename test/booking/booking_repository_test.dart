@@ -184,6 +184,8 @@ void main() {
       expect(found?.id, 'previa');
       session.onGet = (path, params) async => {
         'items': [bookingJson(paymentMethod: 'card')],
+        'nextCursor': null,
+        'hasMore': false,
       };
       final missing = await BookingRepository(session).findAttempt(
         spaceId: bookingSpaceId,
@@ -193,6 +195,35 @@ void main() {
       );
       expect(missing, isNull);
     });
+
+    test(
+      'una página paginada sin hasMore válido no se toma como búsqueda vacía',
+      () async {
+        // `hasMore` ausente o que no sea booleano deja la búsqueda sin
+        // confirmar: devolver `null` descartaría la clave de un intento vivo.
+        for (final page in <Json>[
+          {'items': <Json>[]},
+          {'items': <Json>[], 'hasMore': 'false', 'nextCursor': null},
+          {'items': <Json>[], 'hasMore': 0, 'nextCursor': null},
+          {'items': <Json>[], 'hasMore': null, 'nextCursor': 'pagina-2'},
+        ]) {
+          final session = FakeSession(Role.customer)
+            ..onGet = (path, params) async => page;
+          await expectLater(
+            BookingRepository(session).findAttempt(
+              spaceId: bookingSpaceId,
+              startsAt: DateTime.utc(2027, 1, 4, 15),
+              endsAt: DateTime.utc(2027, 1, 4, 16),
+              method: BookingPaymentMethod.cash,
+            ),
+            throwsA(
+              isA<Failure>().having((f) => f.kind, 'kind', Problem.invalidData),
+            ),
+          );
+          expect(session.gets, hasLength(1));
+        }
+      },
+    );
 
     test(
       'recorre la paginación y encuentra la reserva en una página siguiente',

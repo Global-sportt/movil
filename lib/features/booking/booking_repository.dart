@@ -215,11 +215,17 @@ class BookingRepository {
         return (items: data, hasMore: false, nextCursor: null);
       case Json():
         final items = data['items'];
-        if (items is! List) throw const Failure(Problem.invalidData);
+        // En una respuesta paginada `hasMore` decide si la búsqueda terminó:
+        // ausente o de otro tipo no puede leerse como `false`, porque un vacío
+        // en esa página daría la reserva por inexistente y descartaría la clave.
+        final hasMore = data['hasMore'];
+        if (items is! List || hasMore is! bool) {
+          throw const Failure(Problem.invalidData);
+        }
         final next = data['nextCursor'];
         return (
           items: items,
-          hasMore: data['hasMore'] == true,
+          hasMore: hasMore,
           nextCursor: next is String && next.isNotEmpty ? next : null,
         );
       default:

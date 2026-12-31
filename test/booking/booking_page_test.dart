@@ -716,6 +716,61 @@ void main() {
     expect(find.text('RES-0007'), findsOneWidget);
   });
 
+  testWidgets('una página sin hasMore válido conserva el intento y la clave', (
+    tester,
+  ) async {
+    final api = BookingApiMock();
+    api.dayResponses[todayDate] = () async => dayJson(
+      todayDate,
+      slots: [slotJson(todayDate, hour: 15), slotJson(todayDate, hour: 18)],
+    );
+    var attempts = 0;
+    var pages = 0;
+    final session = FakeSession(Role.customer)
+      ..onPost = (path, body, headers) async {
+        attempts++;
+        if (attempts == 1) throw const Failure(Problem.timeout);
+        return bookingJson(id: 'booking-h', publicCode: 'RES-0006');
+      }
+      ..onGet = (path, params) async {
+        pages++;
+        // Primera búsqueda: página paginada sin `hasMore` válido.
+        if (pages == 1) return {'items': <Json>[]};
+        return {'items': <Json>[], 'nextCursor': null, 'hasMore': false};
+      };
+    await _pumpBooking(tester, api: api, session: session);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+    await tester.pump();
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.posts, hasLength(1));
+
+    // Reconciliar con esa página no confirma el final de la búsqueda: la
+    // franja no cambia y el intento sigue vivo.
+    await tester.tap(find.byKey(_slotKey(todayDate, 18)));
+    await tester.pumpAndSettle();
+    expect(session.gets, hasLength(1));
+    expect(
+      find.text(const Failure(Problem.invalidData).message),
+      findsOneWidget,
+    );
+    expect(session.posts, hasLength(1));
+
+    // El reintento conserva la clave del intento previo.
+    await tester.tap(find.text('Confirmar reserva'));
+    await tester.pumpAndSettle();
+    expect(session.gets, hasLength(2));
+    expect(session.posts, hasLength(2));
+    expect(
+      session.posts[1].headers?['Idempotency-Key'],
+      session.posts[0].headers?['Idempotency-Key'],
+    );
+    expect(session.posts[1].body['startsAt'], slotInstant(todayDate, 15));
+    expect(find.text('Reserva confirmada'), findsOneWidget);
+    expect(find.text('RES-0006'), findsOneWidget);
+  });
+
   testWidgets(
     'SLOT_TAKEN de la fecha del intento no se atribuye al día visible',
     (tester) async {

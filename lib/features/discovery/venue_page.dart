@@ -63,7 +63,7 @@ class VenuePage extends ConsumerWidget {
                       child: Text(venue[field] as String),
                     ),
                 const SizedBox(height: 24),
-                CourtsSection(slug: slug),
+                CourtsSection(slug: slug, venueName: venue['name'] as String),
               ],
             ),
           ),

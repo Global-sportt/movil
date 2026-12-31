@@ -103,6 +103,65 @@ void main() {
       expect(session.posts.single.body, isEmpty);
       expect(booking.status, 'cancelled');
     });
+
+    test('clasifica qué fallos de cancelación dejan el resultado en duda', () {
+      for (final error in const [
+        Failure(Problem.http, 404),
+        Failure(Problem.http, 409),
+        Failure(Problem.http, 500),
+        Failure(Problem.http, 503),
+        Failure(Problem.timeout),
+        Failure(Problem.connection),
+        Failure(Problem.invalidData),
+      ]) {
+        expect(cancelOutcomeUncertain(error), isTrue, reason: '$error');
+      }
+      expect(cancelOutcomeUncertain(const Failure(Problem.http, 403)), isFalse);
+      expect(cancelOutcomeUncertain(const Failure(Problem.http, 400)), isFalse);
+    });
+
+    test(
+      'la conexión perdida al cancelar relee el detalle sin repetir el POST',
+      () async {
+        var detailCalls = 0;
+        final session = FakeSession(Role.customer);
+        session.onGet = (path, params) async {
+          detailCalls++;
+          return bookingJson(
+            status: detailCalls == 1 ? 'confirmed' : 'cancelled',
+          );
+        };
+        session.onPost = (path, body, headers) async {
+          throw const Failure(Problem.connection);
+        };
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [sessionProvider.overrideWith(() => session)],
+        );
+        addTearDown(container.dispose);
+        final detail = container.listen(
+          myBookingDetailProvider(upcomingId),
+          (_, _) {},
+        );
+        addTearDown(detail.close);
+        expect(
+          (await container.read(myBookingDetailProvider(upcomingId).future))
+              .status,
+          'confirmed',
+        );
+        await expectLater(
+          container.read(bookingActionsProvider).cancel(upcomingId),
+          throwsA(isA<Failure>()),
+        );
+        expect(
+          (await container.read(myBookingDetailProvider(upcomingId).future))
+              .status,
+          'cancelled',
+        );
+        expect(detailCalls, 2);
+        expect(session.posts, hasLength(1));
+      },
+    );
   });
 
   group('MyBookingsViewModel', () {

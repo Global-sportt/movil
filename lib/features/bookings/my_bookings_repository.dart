@@ -307,6 +307,21 @@ final bookingSessionScopeProvider = Provider<void>((ref) {
   });
 });
 
+/// Un fallo de cancelación deja el resultado en duda cuando hubo conflicto de
+/// estado (404/409) o la respuesta no llegó a confirmarse: timeout, respuesta
+/// ilegible, 5xx o la conexión perdida después de enviar el `POST`. En esos
+/// casos hay que releer el detalle y el listado; nunca se repite la cancelación
+/// por cuenta propia ni se da por aplicada.
+bool cancelOutcomeUncertain(Failure error) {
+  final conflict = error.status == 404 || error.status == 409;
+  final uncertain =
+      error.kind == Problem.timeout ||
+      error.kind == Problem.connection ||
+      error.kind == Problem.invalidData ||
+      (error.kind == Problem.http && (error.status ?? 0) >= 500);
+  return conflict || uncertain;
+}
+
 /// Acciones sobre reservas propias fuera del ciclo de vida de una pantalla:
 /// la sincronización tras cancelar corre aunque la vista se haya cerrado.
 class BookingActions {
@@ -324,12 +339,7 @@ class BookingActions {
       _syncList();
       return cancelled;
     } on Failure catch (error) {
-      final conflict = error.status == 404 || error.status == 409;
-      final uncertain =
-          error.kind == Problem.timeout ||
-          error.kind == Problem.invalidData ||
-          (error.kind == Problem.http && (error.status ?? 0) >= 500);
-      if (conflict || uncertain) {
+      if (cancelOutcomeUncertain(error)) {
         _ref.invalidate(myBookingDetailProvider(id));
         _syncList();
       }

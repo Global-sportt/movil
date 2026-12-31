@@ -331,6 +331,77 @@ void main() {
     expect(detailCalls, 2);
   });
 
+  testWidgets(
+    'no ofrece cancelar mientras se relee el detalle tras un conflicto',
+    (tester) async {
+      var detailCalls = 0;
+      final reload = Completer<Object?>();
+      final session = FakeSession(Role.customer);
+      session.onGet = (path, params) async {
+        detailCalls++;
+        if (detailCalls == 1) return bookingJson();
+        return reload.future;
+      };
+      session.onPost = (path, body, headers) async {
+        throw const Failure(Problem.http, 409);
+      };
+      await _pumpDetail(tester, session);
+      await tester.ensureVisible(find.text('Cancelar reserva'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar reserva'));
+      await tester.pump();
+      await tester.tap(find.text('Sí, cancelar'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // La recarga sigue pendiente: la reserva anterior no ofrece cancelar.
+      expect(detailCalls, 2);
+      expect(
+        find.text('La reserva cambió de estado y ya no se puede cancelar.'),
+        findsOneWidget,
+      );
+      expect(find.text('Confirmada'), findsOneWidget);
+      expect(find.text('Cancelar reserva'), findsNothing);
+
+      // Al llegar la recarga, manda el estado nuevo.
+      reload.complete(bookingJson(status: 'cancelled'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelada'), findsOneWidget);
+      expect(find.text('Cancelar reserva'), findsNothing);
+      expect(session.posts, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'conexión perdida al cancelar relee el detalle sin repetir el POST',
+    (tester) async {
+      var detailCalls = 0;
+      final session = FakeSession(Role.customer);
+      session.onGet = (path, params) async {
+        detailCalls++;
+        return bookingJson(
+          status: detailCalls == 1 ? 'confirmed' : 'cancelled',
+        );
+      };
+      session.onPost = (path, body, headers) async {
+        throw const Failure(Problem.connection);
+      };
+      await _pumpDetail(tester, session);
+      expect(find.text('Confirmada'), findsOneWidget);
+      await tester.ensureVisible(find.text('Cancelar reserva'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar reserva'));
+      await tester.pump();
+      await tester.tap(find.text('Sí, cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(session.posts, hasLength(1));
+      expect(detailCalls, 2);
+      expect(find.text('Cancelada'), findsOneWidget);
+      expect(find.text('Cancelar reserva'), findsNothing);
+    },
+  );
+
   testWidgets('al volver del detalle el listado se actualiza con el servidor', (
     tester,
   ) async {

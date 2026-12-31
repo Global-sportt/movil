@@ -27,6 +27,10 @@ class BookingDetailPage extends ConsumerStatefulWidget {
 class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
   MyBooking? _updated;
   bool _cancelling = false;
+
+  /// La cancelación falló con un conflicto o un resultado incierto y el detalle
+  /// se está releyendo: la reserva anterior no puede seguir ofreciendo cancelar.
+  bool _reloadingAfterCancel = false;
   String? _cancelError;
   Timer? _boundary;
 
@@ -97,6 +101,9 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
       if (!mounted) return;
       setState(() {
         _cancelling = false;
+        // Si el resultado quedó en duda, la acción se oculta hasta que llegue
+        // la recarga: no se ofrece cancelar con los datos anteriores.
+        _reloadingAfterCancel = cancelOutcomeUncertain(error);
         _cancelError = error.status == 409
             ? 'La reserva cambió de estado y ya no se puede cancelar.'
             : error.status == 404
@@ -128,13 +135,15 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
     ref.watch(bookingSessionScopeProvider);
     final detail = ref.watch(myBookingDetailProvider(widget.bookingId));
     // Cuando la recarga posterior a la cancelación entrega datos nuevos, se
-    // usa ese detalle (puede traer extensiones que la respuesta del POST no).
+    // usa ese detalle (puede traer extensiones que la respuesta del POST no) y
+    // se vuelve a habilitar la acción con los datos recién leídos.
     ref.listen(myBookingDetailProvider(widget.bookingId), (_, next) {
-      if (_updated != null &&
-          next.hasValue &&
-          !next.isLoading &&
-          !next.hasError) {
-        setState(() => _updated = null);
+      final fresh = next.hasValue && !next.isLoading && !next.hasError;
+      if (fresh && (_updated != null || _reloadingAfterCancel)) {
+        setState(() {
+          _updated = null;
+          _reloadingAfterCancel = false;
+        });
       }
     });
     final known = _updated ?? (detail.hasError ? null : detail.value);
@@ -201,7 +210,7 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
           _Fact(label: 'Valor', value: bookingPriceLabel(booking)),
           if (_cancelError != null) Notice(_cancelError!),
           const SizedBox(height: 12),
-          if (canCancelBooking(booking, now))
+          if (!_reloadingAfterCancel && canCancelBooking(booking, now))
             FilledButton(
               onPressed: _cancelling ? null : () => _confirmCancel(booking),
               child: Text(_cancelling ? 'Cancelando…' : 'Cancelar reserva'),

@@ -62,7 +62,11 @@ class SessionViewModel extends AsyncNotifier<Session?> {
     if (!ref.mounted || epoch != _epoch) return false;
     if (next.hasError && visible) {
       // Un fallo transitorio de renovación conserva la sesión visible para no
-      // desmontar la pantalla; la próxima solicitud con 401 reintentará.
+      // desmontar la pantalla y libera el bloqueo de renovaciones: el fallo no
+      // confirma que la sesión sea inválida, así que el próximo 401 debe poder
+      // renovar (antes, tras un 401 repetido, este estado dejaba la app sin
+      // forma de renovar hasta cerrar sesión).
+      _renewalBlocked = false;
       return false;
     }
     if (next.value != null) _renewalBlocked = false;

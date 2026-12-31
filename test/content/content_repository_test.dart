@@ -168,29 +168,41 @@ void main() {
       final event = sampleEvent();
       final start = DateTime.parse(eventStarts);
       final end = DateTime.parse(eventEnds);
+      final sameLocalDay = contentDateLabel(start) == contentDateLabel(end);
       expect(
         eventDateLabel(event),
-        '${contentDateLabel(start)} · '
-        '${contentTimeLabel(start)} – ${contentTimeLabel(end)}',
+        sameLocalDay
+            ? '${contentDateLabel(start)} · '
+                  '${contentTimeLabel(start)} – ${contentTimeLabel(end)}'
+            : '${contentDateLabel(start)} · '
+                  '${contentTimeLabel(start)} – '
+                  '${contentDateLabel(end)} · ${contentTimeLabel(end)}',
       );
       expect(eventVenueLabel(event.venue), '$eventVenueName · $eventCity');
 
-      final overnightStart = DateTime.parse('2026-12-20T15:00:00Z');
-      final overnightEnd = DateTime.parse('2026-12-21T17:00:00Z');
-      final overnight = parseEventsFeed({
-        'items': [
-          {
-            ...eventJson(),
-            'startsAt': overnightStart.toIso8601String(),
-            'endsAt': overnightEnd.toIso8601String(),
-          },
-        ],
-      }).items.single;
+      // Fechas locales explícitas: la expectativa no depende de la zona del
+      // equipo que ejecuta la prueba.
+      PublicEvent localEvent(DateTime localStart, DateTime localEnd) =>
+          parseEventsFeed({
+            'items': [
+              {
+                ...eventJson(),
+                'startsAt': localStart.toUtc().toIso8601String(),
+                'endsAt': localEnd.toUtc().toIso8601String(),
+              },
+            ],
+          }).items.single;
       expect(
-        eventDateLabel(overnight),
-        '${contentDateLabel(overnightStart)} · '
-        '${contentTimeLabel(overnightStart)} – '
-        '${contentDateLabel(overnightEnd)} · ${contentTimeLabel(overnightEnd)}',
+        eventDateLabel(
+          localEvent(DateTime(2026, 12, 20, 15), DateTime(2026, 12, 20, 17)),
+        ),
+        'dom 20 dic 2026 · 15:00 – 17:00',
+      );
+      expect(
+        eventDateLabel(
+          localEvent(DateTime(2026, 12, 20, 23), DateTime(2026, 12, 21, 1)),
+        ),
+        'dom 20 dic 2026 · 23:00 – lun 21 dic 2026 · 01:00',
       );
 
       final incomplete = parseEventsFeed({

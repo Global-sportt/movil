@@ -324,7 +324,12 @@ class BookingActions {
       _syncList();
       return cancelled;
     } on Failure catch (error) {
-      if (error.status == 404 || error.status == 409) {
+      final conflict = error.status == 404 || error.status == 409;
+      final uncertain =
+          error.kind == Problem.timeout ||
+          error.kind == Problem.invalidData ||
+          (error.kind == Problem.http && (error.status ?? 0) >= 500);
+      if (conflict || uncertain) {
         _ref.invalidate(myBookingDetailProvider(id));
         _syncList();
       }

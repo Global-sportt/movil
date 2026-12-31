@@ -127,7 +127,17 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
     }
     ref.watch(bookingSessionScopeProvider);
     final detail = ref.watch(myBookingDetailProvider(widget.bookingId));
-    final known = _updated ?? detail.value;
+    // Cuando la recarga posterior a la cancelación entrega datos nuevos, se
+    // usa ese detalle (puede traer extensiones que la respuesta del POST no).
+    ref.listen(myBookingDetailProvider(widget.bookingId), (_, next) {
+      if (_updated != null &&
+          next.hasValue &&
+          !next.isLoading &&
+          !next.hasError) {
+        setState(() => _updated = null);
+      }
+    });
+    final known = _updated ?? (detail.hasError ? null : detail.value);
     final now = ref.read(calendarClockProvider)();
     if (known != null) {
       _scheduleBoundary(known, now);
@@ -149,6 +159,7 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (_cancelError != null) Notice(_cancelError!),
                     Notice(bookingErrorMessage(error)),
                     TextButton(
                       onPressed: () => ref.invalidate(

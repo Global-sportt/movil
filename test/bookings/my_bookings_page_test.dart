@@ -536,6 +536,8 @@ void main() {
         expect(find.text('Reintentar'), findsOneWidget);
         expect(find.text('Sede Norte'), findsNothing);
         expect(find.text('Reserva RES-1001'), findsNothing);
+        expect(find.text('Cancelar reserva'), findsNothing);
+        expect(find.text('Cancelada'), findsNothing);
         await tester.tap(find.text('Reintentar'));
         await tester.pumpAndSettle();
         expect(calls, 3);

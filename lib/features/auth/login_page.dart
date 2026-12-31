@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
 import '../../core/theme.dart';
+import 'auth_ui.dart';
 import 'header.dart';
 import 'login_identifier.dart';
 import 'session_repository.dart';
@@ -185,18 +186,14 @@ class _LoginState extends ConsumerState<LoginPage> {
                           children: [
                             Text(
                               recover ? 'Recupera tu cuenta' : 'Iniciar sesión',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 25,
-                                letterSpacing: -.8,
-                              ),
+                              style: authTitleStyle,
                             ),
                             const SizedBox(height: 5),
                             Text(
                               recover
                                   ? 'Te enviaremos un enlace para restablecer tu contraseña.'
                                   : 'Ingresa con tu correo o tu celular.',
-                              style: const TextStyle(color: Color(0xff476584)),
+                              style: authMutedStyle,
                             ),
                             const SizedBox(height: 25),
                             Text(
@@ -244,14 +241,14 @@ class _LoginState extends ConsumerState<LoginPage> {
                                 const SizedBox(height: 16),
                                 const Text(
                                   'Te enviaremos un código de 6 dígitos por WhatsApp para ingresar.',
-                                  style: TextStyle(color: Color(0xff476584)),
+                                  style: authMutedStyle,
                                 ),
                                 const SizedBox(height: 18),
                                 FilledButton.icon(
                                   onPressed: busy ? null : sendCode,
                                   iconAlignment: IconAlignment.end,
                                   icon: busy
-                                      ? const _Spinner()
+                                      ? const AuthSpinner()
                                       : const Icon(Icons.chat_outlined),
                                   label: Text(
                                     busy
@@ -294,7 +291,7 @@ class _LoginState extends ConsumerState<LoginPage> {
                                   onPressed: busy ? null : verifyCode,
                                   iconAlignment: IconAlignment.end,
                                   icon: busy
-                                      ? const _Spinner()
+                                      ? const AuthSpinner()
                                       : const Icon(Icons.arrow_forward),
                                   label: Text(
                                     busy
@@ -343,18 +340,10 @@ class _LoginState extends ConsumerState<LoginPage> {
                                     size: 19,
                                   ),
                                   hintText: '••••••••',
-                                  suffixIcon: IconButton(
-                                    tooltip: hide
-                                        ? 'Mostrar contraseña'
-                                        : 'Ocultar contraseña',
+                                  suffixIcon: PasswordVisibilityToggle(
+                                    visible: hide,
                                     onPressed: () =>
                                         setState(() => hide = !hide),
-                                    icon: Icon(
-                                      hide
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      size: 20,
-                                    ),
                                   ),
                                 ),
                                 validator: (value) =>
@@ -386,7 +375,7 @@ class _LoginState extends ConsumerState<LoginPage> {
                                 onPressed: busy ? null : submit,
                                 iconAlignment: IconAlignment.end,
                                 icon: busy
-                                    ? const _Spinner()
+                                    ? const AuthSpinner()
                                     : const Icon(Icons.arrow_forward),
                                 label: Text(
                                   busy
@@ -437,13 +426,4 @@ class _LoginState extends ConsumerState<LoginPage> {
       ),
     );
   }
-}
-
-class _Spinner extends StatelessWidget {
-  const _Spinner();
-  @override
-  Widget build(BuildContext context) => const SizedBox.square(
-    dimension: 18,
-    child: CircularProgressIndicator(strokeWidth: 2),
-  );
 }

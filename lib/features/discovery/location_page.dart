@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
 import '../../core/api.dart';
 import '../auth/session_view_model.dart';
+import 'city_search_sheet.dart';
 import 'discovery_repository.dart';
 
 class LocationPage extends ConsumerStatefulWidget {
@@ -142,7 +143,13 @@ class _LocationState extends ConsumerState<LocationPage> {
                                                 context: context,
                                                 isScrollControlled: true,
                                                 builder: (_) =>
-                                                    CityPicker(cities: cities),
+                                                    CitySearchSheet<City>(
+                                                      cities: cities,
+                                                      nameOf: (city) =>
+                                                          city.name,
+                                                      departmentOf: (city) =>
+                                                          city.department,
+                                                    ),
                                               );
                                           if (!mounted || city == null) return;
                                           ref
@@ -232,65 +239,4 @@ class _MapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MapPainter oldDelegate) => false;
-}
-
-class CityPicker extends StatelessWidget {
-  const CityPicker({super.key, required this.cities});
-  final List<City> cities;
-  @override
-  Widget build(BuildContext context) {
-    var filter = '';
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: FractionallySizedBox(
-          heightFactor: .85,
-          child: StatefulBuilder(
-            builder: (context, update) {
-              final options = cities
-                  .where(
-                    (city) =>
-                        normalizeCity('${city.name} ${city.department}')
-                            .contains(filter),
-                  )
-                  .toList();
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: TextField(
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
-                        labelText: 'Ciudad o departamento',
-                      ),
-                      onChanged: (text) =>
-                          update(() => filter = normalizeCity(text.trim())),
-                    ),
-                  ),
-                  if (options.isEmpty)
-                    const Notice('No encontramos ese municipio.', error: false),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: options.length,
-                      itemBuilder: (_, index) {
-                        final option = options[index];
-                        return ListTile(
-                          title: Text(option.name),
-                          subtitle: Text(option.department),
-                          onTap: () => Navigator.pop(context, option),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
 }

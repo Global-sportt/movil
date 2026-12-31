@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
 import '../../core/theme.dart';
-import '../discovery/discovery_repository.dart' show normalizeCity;
+import '../discovery/city_search_sheet.dart';
+import 'auth_ui.dart';
 import 'register_repository.dart';
 
 /// Catálogo de sexo que acepta `POST auth/register`.
@@ -156,7 +157,11 @@ class _RegisterState extends ConsumerState<RegisterPage> {
     final picked = await showModalBottomSheet<ResidenceCity>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => CitySearchSheet(cities: cities),
+      builder: (_) => CitySearchSheet<ResidenceCity>(
+        cities: cities,
+        nameOf: (city) => city.name,
+        departmentOf: (city) => city.department,
+      ),
     );
     if (picked == null || !mounted) return;
     setState(() => city = picked);
@@ -236,18 +241,11 @@ class _RegisterState extends ConsumerState<RegisterPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Crear usuario',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 25,
-                  letterSpacing: -.8,
-                ),
-              ),
+              const Text('Crear usuario', style: authTitleStyle),
               const SizedBox(height: 5),
               const Text(
                 'Regístrate para reservar y seguir tus canchas en Global Sport.',
-                style: TextStyle(color: Color(0xff476584)),
+                style: authMutedStyle,
               ),
               const SizedBox(height: 25),
               _field(
@@ -421,17 +419,9 @@ class _RegisterState extends ConsumerState<RegisterPage> {
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.lock_outline, size: 19),
                     hintText: 'Mínimo 12 caracteres',
-                    suffixIcon: IconButton(
-                      tooltip: hide
-                          ? 'Mostrar contraseña'
-                          : 'Ocultar contraseña',
+                    suffixIcon: PasswordVisibilityToggle(
+                      visible: hide,
                       onPressed: () => setState(() => hide = !hide),
-                      icon: Icon(
-                        hide
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        size: 20,
-                      ),
                     ),
                   ),
                   validator: _validatePassword,
@@ -463,10 +453,7 @@ class _RegisterState extends ConsumerState<RegisterPage> {
               FilledButton.icon(
                 onPressed: busy ? null : submit,
                 icon: busy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const AuthSpinner()
                     : const Icon(Icons.person_add_alt),
                 label: Text(busy ? 'Creando usuario…' : 'Crear usuario'),
               ),
@@ -500,18 +487,11 @@ class _RegisterState extends ConsumerState<RegisterPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Revisa tu correo',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 25,
-              letterSpacing: -.8,
-            ),
-          ),
+          const Text('Revisa tu correo', style: authTitleStyle),
           const SizedBox(height: 10),
           Text(
             message ?? 'Te enviamos un enlace para verificar la cuenta.',
-            style: const TextStyle(color: Color(0xff476584)),
+            style: authMutedStyle,
           ),
           const SizedBox(height: 10),
           Text(
@@ -527,67 +507,4 @@ class _RegisterState extends ConsumerState<RegisterPage> {
       ),
     ),
   );
-}
-
-/// Buscador de municipios DIVIPOLA para el registro.
-class CitySearchSheet extends StatelessWidget {
-  const CitySearchSheet({super.key, required this.cities});
-  final List<ResidenceCity> cities;
-
-  @override
-  Widget build(BuildContext context) {
-    var filter = '';
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: FractionallySizedBox(
-          heightFactor: .85,
-          child: StatefulBuilder(
-            builder: (context, update) {
-              final options = cities
-                  .where(
-                    (city) =>
-                        normalizeCity('${city.name} ${city.department}')
-                            .contains(filter),
-                  )
-                  .toList();
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: TextField(
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
-                        labelText: 'Ciudad o departamento',
-                      ),
-                      onChanged: (text) =>
-                          update(() => filter = normalizeCity(text.trim())),
-                    ),
-                  ),
-                  if (options.isEmpty)
-                    const Notice('No encontramos ese municipio.', error: false),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: options.length,
-                      itemBuilder: (_, index) {
-                        final option = options[index];
-                        return ListTile(
-                          title: Text(option.name),
-                          subtitle: Text(option.department),
-                          onTap: () => Navigator.pop(context, option),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
 }

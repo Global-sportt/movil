@@ -252,6 +252,71 @@ void main() {
       expect(state.items.single.spaceName, 'Cancha Norte');
       expect(state.hasMore, isFalse);
     });
+
+    test(
+      'no pagina con el cursor anterior durante una actualización',
+      () async {
+        final repository = _ControlledRepository();
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            myBookingsRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+        final subscription = container.listen(myBookingsProvider, (_, _) {});
+        addTearDown(subscription.close);
+        final initial = container.read(myBookingsProvider.future);
+        repository.first.complete(
+          MyBookingsResult(
+            items: [MyBooking.fromJson(bookingJson())],
+            nextCursor: 'cursor-2',
+            hasMore: true,
+          ),
+        );
+        await initial;
+        final notifier = container.read(myBookingsProvider.notifier);
+        final refreshing = notifier.refresh();
+        // Mientras la actualización está en curso, `state.value` conserva la
+        // lista anterior: no debe pedirse la página con el cursor viejo.
+        final loadingMore = notifier.loadMore();
+        repository.next.complete(
+          MyBookingsResult(
+            items: [
+              MyBooking.fromJson(
+                bookingJson(
+                  id: historyId,
+                  status: 'completed',
+                  spaceName: 'Vieja',
+                ),
+              ),
+            ],
+            nextCursor: 'cursor-3',
+            hasMore: true,
+          ),
+        );
+        repository.refreshed.complete(
+          MyBookingsResult(
+            items: [
+              MyBooking.fromJson(
+                bookingJson(status: 'cancelled', spaceName: 'Cancha Nueva'),
+              ),
+            ],
+            nextCursor: 'cursor-3',
+            hasMore: true,
+          ),
+        );
+        await refreshing;
+        await loadingMore;
+        final state = container.read(myBookingsProvider).requireValue;
+        expect(repository.calls, [null, null]);
+        expect(state.items, hasLength(1));
+        expect(state.items.single.status, 'cancelled');
+        expect(state.items.single.spaceName, 'Cancha Nueva');
+        expect(state.nextCursor, 'cursor-3');
+        expect(state.hasMore, isTrue);
+      },
+    );
   });
 
   group('sesión autenticada', () {

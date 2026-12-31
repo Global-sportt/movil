@@ -254,7 +254,10 @@ class MyBookingsViewModel extends AsyncNotifier<MyBookingsState> {
 
   Future<void> loadMore() async {
     final current = state.value;
-    if (current == null ||
+    // Durante una actualización Riverpod conserva la lista anterior en
+    // `state.value`: no se pagina con el cursor viejo.
+    if (state.isLoading ||
+        current == null ||
         current.loadingMore ||
         !current.hasMore ||
         current.nextCursor == null) {

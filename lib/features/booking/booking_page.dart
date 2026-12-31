@@ -14,6 +14,23 @@ import 'booking_repository.dart';
 
 enum _DayAvailability { unknown, available, unavailable }
 
+class _Attempt {
+  _Attempt({
+    required this.key,
+    required this.signature,
+    required this.slot,
+    required this.method,
+    required this.query,
+  });
+
+  final String key;
+  final String signature;
+  final CourtSlot slot;
+  final BookingPaymentMethod method;
+  final CourtQuery query;
+  bool uncertain = false;
+}
+
 const _weekdays = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 
 /// Nueva reserva de una cancha seleccionada: fecha, horario disponible y
@@ -52,9 +69,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
   BookingPaymentMethod _method = BookingPaymentMethod.cash;
   bool _submitting = false;
   String? _submitError;
-  String? _attemptKey;
-  String? _attemptSignature;
-  bool _attemptUncertain = false;
+  _Attempt? _attempt;
   Timer? _midnight;
 
   @override
@@ -249,10 +264,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
                     selected: _method == option,
                     onSelected: _submitting
                         ? null
-                        : (_) => setState(() {
-                            _method = option;
-                            _submitError = null;
-                          }),
+                        : (_) => _chooseMethod(option),
                   ),
               ],
             ),
@@ -387,12 +399,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
     return InkWell(
       key: ValueKey('booking-slot-${slot.startsAt.toUtc().toIso8601String()}'),
       borderRadius: BorderRadius.circular(12),
-      onTap: _submitting
-          ? null
-          : () => setState(() {
-              _slot = slot;
-              _submitError = null;
-            }),
+      onTap: _submitting ? null : () => _chooseSlot(slot),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
@@ -412,98 +419,168 @@ class _BookingPageState extends ConsumerState<BookingPage>
     );
   }
 
-  void _clearAttempt() {
-    _attemptKey = null;
-    _attemptSignature = null;
-    _attemptUncertain = false;
+  String _signatureFor(CourtSlot slot, BookingPaymentMethod method) =>
+      '${slot.startsAt.toUtc().toIso8601String()}|'
+      '${slot.endsAt.toUtc().toIso8601String()}|${method.wire}';
+
+  String? _timezone() =>
+      ref.read(courtAvailabilityProvider(_queryFor(_date))).value?.timezone;
+
+  /// Resuelve un intento con resultado incierto antes de cambiar de franja o
+  /// de medio de pago. Devuelve `true` si se puede continuar con el cambio.
+  Future<bool> _reconcilePending() async {
+    final attempt = _attempt;
+    if (attempt == null || !attempt.uncertain) return true;
+    final timezone = _timezone();
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
+    Booking? previous;
+    try {
+      previous = await ref
+          .read(bookingRepositoryProvider)
+          .findAttempt(
+            spaceId: widget.spaceId,
+            startsAt: attempt.slot.startsAt,
+            endsAt: attempt.slot.endsAt,
+            method: attempt.method,
+          );
+    } on Failure catch (error) {
+      if (!mounted) return false;
+      setState(() {
+        _submitting = false;
+        _submitError = bookingErrorMessage(error);
+      });
+      return false;
+    }
+    if (!mounted) return false;
+    if (previous != null) {
+      _attempt = null;
+      setState(() => _submitting = false);
+      await _openConfirmation(previous, timezone);
+      return false;
+    }
+    _attempt = null;
+    setState(() => _submitting = false);
+    return true;
+  }
+
+  Future<void> _chooseSlot(CourtSlot slot) async {
+    if (_submitting) return;
+    if (!await _reconcilePending()) return;
+    if (!mounted || _submitting) return;
+    setState(() {
+      _slot = slot;
+      _submitError = null;
+    });
+  }
+
+  Future<void> _chooseMethod(BookingPaymentMethod method) async {
+    if (_submitting || method == _method) return;
+    if (!await _reconcilePending()) return;
+    if (!mounted || _submitting) return;
+    setState(() {
+      _method = method;
+      _submitError = null;
+    });
   }
 
   Future<void> _submit() async {
     final slot = _slot;
     if (slot == null || _submitting) return;
-    final signature =
-        '${slot.startsAt.toUtc().toIso8601String()}|'
-        '${slot.endsAt.toUtc().toIso8601String()}|${_method.wire}';
-    if (_attemptSignature != signature || _attemptKey == null) {
-      _attemptKey = newIdempotencyKey();
-      _attemptSignature = signature;
-      _attemptUncertain = false;
+    final signature = _signatureFor(slot, _method);
+    var attempt = _attempt;
+    if (attempt != null && attempt.signature != signature) {
+      if (attempt.uncertain) {
+        if (!await _reconcilePending()) return;
+        attempt = _attempt;
+        if (attempt != null && attempt.signature != signature) attempt = null;
+      } else {
+        attempt = null;
+        _attempt = null;
+      }
     }
-    final key = _attemptKey!;
-    final uncertain = _attemptUncertain;
-    final timezone = ref
-        .read(courtAvailabilityProvider(_queryFor(_date)))
-        .value
-        ?.timezone;
+    if (attempt == null || attempt.signature != signature) {
+      attempt = _Attempt(
+        key: newIdempotencyKey(),
+        signature: signature,
+        slot: slot,
+        method: _method,
+        query: _queryFor(_date),
+      );
+      _attempt = attempt;
+    }
+    final current = attempt;
+    final timezone = _timezone();
     final repository = ref.read(bookingRepositoryProvider);
     setState(() {
       _submitting = true;
       _submitError = null;
     });
     try {
-      if (uncertain) {
+      if (current.uncertain) {
         // Resultado incierto del intento anterior: si la reserva ya existe se
         // muestra; si no, se reintenta con la misma clave.
         Booking? previous;
         try {
           previous = await repository.findAttempt(
             spaceId: widget.spaceId,
-            startsAt: slot.startsAt,
-            endsAt: slot.endsAt,
-            method: _method,
+            startsAt: current.slot.startsAt,
+            endsAt: current.slot.endsAt,
+            method: current.method,
           );
         } on Failure {
           previous = null;
         }
         if (previous != null) {
           if (!mounted) return;
-          _clearAttempt();
+          _attempt = null;
           await _openConfirmation(previous, timezone);
           return;
         }
       }
       final booking = await repository.create(
         spaceId: widget.spaceId,
-        startsAt: slot.startsAt,
-        endsAt: slot.endsAt,
-        method: _method,
-        idempotencyKey: key,
+        startsAt: current.slot.startsAt,
+        endsAt: current.slot.endsAt,
+        method: current.method,
+        idempotencyKey: current.key,
       );
       if (!mounted) return;
-      _clearAttempt();
+      _attempt = null;
       await _openConfirmation(booking, timezone);
     } on Failure catch (error) {
       if (!mounted) return;
-      await _handleFailure(error, repository, slot, timezone);
+      await _handleFailure(error, repository, current, timezone);
     }
   }
 
   Future<void> _handleFailure(
     Failure error,
     BookingRepository repository,
-    CourtSlot slot,
+    _Attempt attempt,
     String? timezone,
   ) async {
     if (error.code == 'IDEMPOTENCY_KEY_REUSED') {
       // Se conserva la clave y el intento en recuperación hasta encontrar la
       // reserva o reintentar con la misma clave.
-      _attemptUncertain = true;
+      attempt.uncertain = true;
       Booking? previous;
       try {
         previous = await repository.findAttempt(
           spaceId: widget.spaceId,
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          method: _method,
+          startsAt: attempt.slot.startsAt,
+          endsAt: attempt.slot.endsAt,
+          method: attempt.method,
         );
       } on Failure {
         previous = null;
       }
       if (!mounted) return;
-      final found = previous;
-      if (found != null) {
-        _clearAttempt();
-        await _openConfirmation(found, timezone);
+      if (previous != null) {
+        _attempt = null;
+        await _openConfirmation(previous, timezone);
         return;
       }
       setState(() {
@@ -513,13 +590,17 @@ class _BookingPageState extends ConsumerState<BookingPage>
       return;
     }
     if (error.code == 'SLOT_TAKEN') {
-      _clearAttempt();
+      _attempt = null;
+      ref.invalidate(courtAvailabilityProvider(attempt.query));
+      if (!mounted) return;
+      final sameQuery = attempt.query == _queryFor(_date);
       setState(() {
         _submitting = false;
-        _slot = null;
-        _submitError = bookingErrorMessage(error);
+        if (sameQuery) {
+          _slot = null;
+          _submitError = bookingErrorMessage(error);
+        }
       });
-      ref.invalidate(courtAvailabilityProvider(_queryFor(_date)));
       return;
     }
     if (error.kind == Problem.connection ||
@@ -529,14 +610,14 @@ class _BookingPageState extends ConsumerState<BookingPage>
       // Mismo intento: se conserva la clave para reintentar la misma solicitud.
       // Un timeout, un 5xx o una respuesta 2xx ilegible dejan el resultado en
       // duda, así que el próximo intento comprueba antes si la reserva existe.
-      _attemptUncertain = error.kind != Problem.connection;
+      attempt.uncertain = error.kind != Problem.connection;
       setState(() {
         _submitting = false;
         _submitError = bookingErrorMessage(error);
       });
       return;
     }
-    _clearAttempt();
+    _attempt = null;
     setState(() {
       _submitting = false;
       _submitError = bookingErrorMessage(error);

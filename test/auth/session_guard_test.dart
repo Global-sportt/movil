@@ -39,6 +39,8 @@ class _Backend {
                 ]);
               case 'auth/logout':
                 _reply(handler, options, 200, null);
+              case 'auth/login':
+                _reply(handler, options, 200, _session('access-login'));
               default:
                 final responder = onBookings;
                 if (responder == null) {
@@ -165,4 +167,50 @@ void main() {
       expect(backend.refreshes, 2);
     },
   );
+
+  test('un login pendiente no restaura el acceso tras cerrar sesión', () async {
+    final backend = _Backend();
+    final inner = MemoryVault();
+    final vault = _DelayedSaveVault(inner);
+    final repository = SessionRepository(backend.api, vault);
+    final started = Completer<void>();
+    final hold = Completer<void>();
+    vault.saveStarted = started;
+    vault.saveHold = hold;
+    final loggingIn = repository.login('cliente@example.test', 'clave');
+    await started.future;
+    await repository.logout();
+    hold.complete();
+    await expectLater(
+      loggingIn,
+      throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+    );
+    expect(inner.value, isNull);
+    await expectLater(
+      repository.authedGet<Json>('me/bookings'),
+      throwsA(isA<Failure>().having((f) => f.status, 'status', 401)),
+    );
+  });
+}
+
+class _DelayedSaveVault implements Vault {
+  _DelayedSaveVault(this._inner);
+  final MemoryVault _inner;
+  Completer<void>? saveStarted;
+  Completer<void>? saveHold;
+
+  @override
+  Future<String?> read() => _inner.read();
+
+  @override
+  Future<void> save(String token) async {
+    final started = saveStarted;
+    if (started != null && !started.isCompleted) started.complete();
+    final hold = saveHold;
+    if (hold != null) await hold.future;
+    await _inner.save(token);
+  }
+
+  @override
+  Future<void> clear() => _inner.clear();
 }

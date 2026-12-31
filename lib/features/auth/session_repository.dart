@@ -143,14 +143,26 @@ class SessionRepository {
     // Un cierre de sesión durante la petición invalida este resultado.
     if (generation != _generation) throw const Failure(Problem.http, 401);
     // El servidor ya rotó la credencial. Conservarla antes de otra petición.
-    if (rotating) await _vault.save(refresh);
+    if (rotating) {
+      await _vault.save(refresh);
+      if (generation != _generation) {
+        await _vault.clear();
+        throw const Failure(Problem.http, 401);
+      }
+    }
     final groups = await _api.get<List<dynamic>>(
       'me/establishments',
       token: access,
     );
     final role = resolveRole(groups);
     if (generation != _generation) throw const Failure(Problem.http, 401);
-    if (!rotating) await _vault.save(refresh);
+    if (!rotating) {
+      await _vault.save(refresh);
+      if (generation != _generation) {
+        await _vault.clear();
+        throw const Failure(Problem.http, 401);
+      }
+    }
     _access = access;
     return Session(
       user['id'] as String,

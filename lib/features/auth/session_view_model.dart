@@ -13,6 +13,9 @@ class SessionViewModel extends AsyncNotifier<Session?> {
   Timer? _timer;
   bool _retriedUnauthorized = false;
 
+  /// Época de sesión: un cierre de sesión descarta renovaciones pendientes.
+  int _epoch = 0;
+
   @override
   Future<Session?> build() async {
     ref.onDispose(() => _timer?.cancel());
@@ -40,11 +43,13 @@ class SessionViewModel extends AsyncNotifier<Session?> {
   Future<void> refresh() async {
     if (state.isLoading) return;
     _timer?.cancel();
+    final epoch = _epoch;
     // Con una sesión visible la renovación es silenciosa: cambiar a
     // AsyncLoading haría que el router abandonara la pantalla actual.
     if (state.value == null) state = const AsyncLoading();
     final next = await AsyncValue.guard(ref.read(repositoryProvider).restore);
-    if (!ref.mounted) return;
+    // Un cierre de sesión durante la renovación descarta su resultado.
+    if (!ref.mounted || epoch != _epoch) return;
     _schedule(next.value);
     state = next;
   }
@@ -52,6 +57,8 @@ class SessionViewModel extends AsyncNotifier<Session?> {
   Future<void> logout() async {
     if (state.isLoading) return;
     _timer?.cancel();
+    _epoch++;
+    _retriedUnauthorized = false;
     state = const AsyncLoading();
     final next = await AsyncValue.guard<Session?>(() async {
       await ref.read(repositoryProvider).logout();
@@ -84,21 +91,22 @@ class SessionViewModel extends AsyncNotifier<Session?> {
       }
       return data;
     } on Failure catch (e) {
-      final canRenew =
-          e.status == 401 &&
-          ref.mounted &&
-          identical(current, state.value) &&
-          !_retriedUnauthorized;
-      if (!canRenew) rethrow;
+      if (e.status != 401 || !ref.mounted || _retriedUnauthorized) rethrow;
+      final latest = state.value;
+      if (latest == null) rethrow;
+      // Un cambio de usuario invalida el reintento de la operación anterior.
+      if (current != null && latest.id != current.id) rethrow;
       _retriedUnauthorized = true;
-      await refresh();
-      if (!ref.mounted) rethrow;
-      final renewed = state.value;
-      // Solo se repite si la sesión renovada pertenece al mismo usuario.
-      if (renewed == null || (current != null && renewed.id != current.id)) {
-        rethrow;
+      if (identical(latest, current)) {
+        await refresh();
+        if (!ref.mounted) rethrow;
+        final renewed = state.value;
+        if (renewed == null || (current != null && renewed.id != current.id)) {
+          rethrow;
+        }
       }
-      // Una sola repetición con el mismo cuerpo y los mismos encabezados.
+      // Si otra renovación ya terminó para el mismo usuario, se repite una
+      // sola vez con el token vigente; si no, se repite tras renovar aquí.
       final result = await call(ref.read(repositoryProvider));
       _retriedUnauthorized = false;
       return result;

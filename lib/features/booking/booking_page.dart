@@ -555,6 +555,18 @@ class _BookingPageState extends ConsumerState<BookingPage>
           await _openConfirmation(previous, timezone);
           return;
         }
+        if (!mounted) return;
+        // Si la fecha, la franja o el medio cambiaron durante la búsqueda, no
+        // se envía la creación con los datos de la consulta anterior.
+        final currentSlot = _slot;
+        if (_queryFor(_date) != current.query ||
+            currentSlot == null ||
+            !currentSlot.startsAt.isAtSameMomentAs(current.slot.startsAt) ||
+            !currentSlot.endsAt.isAtSameMomentAs(current.slot.endsAt) ||
+            _method != current.method) {
+          setState(() => _submitting = false);
+          return;
+        }
       }
       final booking = await repository.create(
         spaceId: widget.spaceId,

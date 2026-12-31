@@ -783,6 +783,53 @@ void main() {
     expect(find.text('Reserva confirmada'), findsOneWidget);
   });
 
+  testWidgets(
+    'no reenvía la franja previa si el día cambia al buscar el intento',
+    (tester) async {
+      final api = BookingApiMock();
+      api.dayResponses[nextDate] = () async =>
+          dayJson(nextDate, slots: [slotJson(nextDate, hour: 16)]);
+      final lookup = Completer<Json>();
+      var posts = 0;
+      final session = FakeSession(Role.customer)
+        ..onPost = (path, body, headers) async {
+          posts++;
+          throw const Failure(Problem.timeout);
+        }
+        ..onGet = (path, params) => lookup.future;
+      await _pumpBooking(tester, api: api, session: session);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_slotKey(todayDate, 15)));
+      await tester.pump();
+      await tester.tap(find.text('Confirmar reserva'));
+      await tester.pumpAndSettle();
+      expect(posts, 1);
+      // Reintento del mismo intento incierto: queda esperando findAttempt.
+      await tester.tap(find.text('Confirmar reserva'));
+      await tester.pump();
+      // Mientras espera, el Cliente cambia al día siguiente.
+      await tester.tap(find.byKey(_dayKey(nextDate)));
+      await tester.pumpAndSettle();
+      expect(find.text('11:00 – 12:00'), findsOneWidget);
+      lookup.complete({
+        'items': <Json>[],
+        'nextCursor': null,
+        'hasMore': false,
+      });
+      await tester.pumpAndSettle();
+      expect(posts, 1);
+      expect(session.gets.single.path, 'me/bookings');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Confirmar reserva'),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
   group('entrada desde la sede', () {
     Future<void> pumpVenue(
       WidgetTester tester,

@@ -468,8 +468,12 @@ class _BookingPageState extends ConsumerState<BookingPage>
 
   Future<void> _chooseSlot(CourtSlot slot) async {
     if (_submitting) return;
+    final query = _queryFor(_date);
     if (!await _reconcilePending()) return;
     if (!mounted || _submitting) return;
+    // Si la fecha cambió mientras se reconciliaba el intento, la franja ya no
+    // pertenece al día visible y no debe seleccionarse.
+    if (_queryFor(_date) != query) return;
     setState(() {
       _slot = slot;
       _submitError = null;
@@ -488,12 +492,24 @@ class _BookingPageState extends ConsumerState<BookingPage>
 
   Future<void> _submit() async {
     final slot = _slot;
+    final method = _method;
+    final query = _queryFor(_date);
     if (slot == null || _submitting) return;
-    final signature = _signatureFor(slot, _method);
+    final signature = _signatureFor(slot, method);
     var attempt = _attempt;
     if (attempt != null && attempt.signature != signature) {
       if (attempt.uncertain) {
         if (!await _reconcilePending()) return;
+        if (!mounted || _submitting) return;
+        // La fecha, la franja o el medio no pueden cambiar durante la espera.
+        final currentSlot = _slot;
+        if (_queryFor(_date) != query ||
+            currentSlot == null ||
+            !currentSlot.startsAt.isAtSameMomentAs(slot.startsAt) ||
+            !currentSlot.endsAt.isAtSameMomentAs(slot.endsAt) ||
+            _method != method) {
+          return;
+        }
         attempt = _attempt;
         if (attempt != null && attempt.signature != signature) attempt = null;
       } else {
@@ -506,8 +522,8 @@ class _BookingPageState extends ConsumerState<BookingPage>
         key: newIdempotencyKey(),
         signature: signature,
         slot: slot,
-        method: _method,
-        query: _queryFor(_date),
+        method: method,
+        query: query,
       );
       _attempt = attempt;
     }
@@ -608,16 +624,19 @@ class _BookingPageState extends ConsumerState<BookingPage>
         error.kind == Problem.invalidData ||
         (error.kind == Problem.http && (error.status ?? 0) >= 500)) {
       // Mismo intento: se conserva la clave para reintentar la misma solicitud.
-      // Un timeout, un 5xx o una respuesta 2xx ilegible dejan el resultado en
-      // duda, así que el próximo intento comprueba antes si la reserva existe.
-      attempt.uncertain = error.kind != Problem.connection;
+      // Cualquier fallo de transporte (incluida la conexión genérica), un 5xx o
+      // una respuesta 2xx ilegible dejan el resultado en duda, así que el
+      // próximo intento comprueba antes si la reserva existe.
+      attempt.uncertain = true;
       setState(() {
         _submitting = false;
         _submitError = bookingErrorMessage(error);
       });
       return;
     }
-    _attempt = null;
+    // Un 4xx definitivo descarta un intento nuevo; si el intento ya era
+    // incierto, se conserva su clave porque el primer POST sigue sin resolver.
+    if (identical(_attempt, attempt) && !attempt.uncertain) _attempt = null;
     setState(() {
       _submitting = false;
       _submitError = bookingErrorMessage(error);

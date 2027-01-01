@@ -74,11 +74,12 @@ DateTime _inVenueZone(DateTime instant, String timezone) {
   }
 }
 
-String bookingDayLabel(MyBooking booking) =>
-    dateLabel(_inVenueZone(booking.startsAt, bookingTimezone(booking)));
+String bookingDayLabel(MyBooking booking, {String? timezone}) => dateLabel(
+  _inVenueZone(booking.startsAt, timezone ?? bookingTimezone(booking)),
+);
 
-String bookingTimeRange(MyBooking booking) {
-  final zone = bookingTimezone(booking);
+String bookingTimeRange(MyBooking booking, {String? timezone}) {
+  final zone = timezone ?? bookingTimezone(booking);
   return '${slotTime(booking.startsAt, timezone: zone)} – '
       '${slotTime(booking.endsAt, timezone: zone)}';
 }

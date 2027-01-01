@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:movil/core/api.dart';
 import 'package:movil/features/auth/session_repository.dart';
 import 'package:movil/features/auth/session_view_model.dart';
@@ -53,6 +54,7 @@ Json bookingJson({
   String totalMinor = '45000',
   String startsAt = '2027-01-04T15:00:00.000Z',
   String endsAt = '2027-01-04T16:00:00.000Z',
+  String? expiresAt,
   String createdAt = '2027-01-04T10:00:00.000Z',
 }) => {
   'id': id,
@@ -67,7 +69,7 @@ Json bookingJson({
   'currency': 'COP',
   'startsAt': startsAt,
   'endsAt': endsAt,
-  'expiresAt': null,
+  'expiresAt': expiresAt,
   'createdAt': createdAt,
   'updatedAt': createdAt,
 };
@@ -140,21 +142,30 @@ class BookingApiMock {
 }
 
 class FakeSession extends SessionViewModel {
-  FakeSession(this.role);
+  FakeSession(this.role, [this._userId = 'user-1']);
   final Role role;
+  String _userId;
   final posts = <({String path, Json body, Map<String, String>? headers})>[];
   final gets = <({String path, Json? params})>[];
   Future<Json> Function(String path, Json body, Map<String, String>? headers)?
   onPost;
   Future<Object?> Function(String path, Json? params)? onGet;
 
-  @override
-  Future<Session?> build() async => Session(
-    'user-1',
+  Session _session() => Session(
+    _userId,
     'Alex',
     role,
     DateTime.now().add(const Duration(minutes: 15)),
   );
+
+  @override
+  Future<Session?> build() async => _session();
+
+  /// Cambia la identidad de la sesión como haría un cierre y nuevo ingreso.
+  void switchUser(String userId) {
+    _userId = userId;
+    state = AsyncData(_session());
+  }
 
   @override
   Future<T> post<T>(

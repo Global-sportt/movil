@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../discovery/courts_section.dart';
 import 'booking_format.dart';
+import 'booking_payment_page.dart';
 import 'booking_repository.dart';
 
 String bookingStatusLabel(Booking booking) {
@@ -24,6 +25,7 @@ class BookingConfirmationPage extends StatelessWidget {
     required this.venueName,
     required this.spaceName,
     required this.timezone,
+    this.rebookTarget,
     super.key,
   });
 
@@ -31,6 +33,7 @@ class BookingConfirmationPage extends StatelessWidget {
   final String venueName;
   final String spaceName;
   final String timezone;
+  final BookingRebookTarget? rebookTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +79,21 @@ class BookingConfirmationPage extends StatelessWidget {
               value: formatPrice(booking.totalMinor, booking.currency),
             ),
             const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => BookingPaymentPage(
+                    bookingId: booking.id,
+                    timezone: timezone,
+                    rebookTarget: rebookTarget,
+                  ),
+                ),
+              ),
+              child: Text(
+                booking.isPendingPayment ? 'Pagar reserva' : 'Ver pago',
+              ),
+            ),
+            const SizedBox(height: 8),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Listo'),

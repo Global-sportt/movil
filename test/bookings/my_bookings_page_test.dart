@@ -712,4 +712,62 @@ void main() {
       expect(find.byTooltip('Mis reservas'), findsNothing);
     });
   });
+
+  group('pago desde el detalle', () {
+    testWidgets('abre la vista de pago y refresca el detalle al volver', (
+      tester,
+    ) async {
+      var reloaded = false;
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => bookingJson(
+          publicCode: reloaded ? 'RES-2002' : 'RES-1001',
+          spaceName: reloaded ? 'Cancha Sur' : 'Cancha Norte',
+          status: 'pending_payment',
+          paymentMethod: 'card',
+          paymentStatus: 'pending',
+          establishmentSlug: 'sede-norte',
+          spaceSlug: 'cancha-norte',
+        );
+      await _pumpDetail(tester, session);
+      expect(find.text('Pagar reserva'), findsOneWidget);
+      await tester.ensureVisible(find.text('Pagar reserva'));
+      await tester.tap(find.text('Pagar reserva'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pago de la reserva'), findsOneWidget);
+      expect(find.text('Pago con tarjeta'), findsOneWidget);
+      expect(find.text('Abrir enlace de pago'), findsOneWidget);
+      final beforeReturn = session.gets
+          .where((request) => request.path == detailPath)
+          .length;
+      reloaded = true;
+      await tester.tap(find.byTooltip('Volver'));
+      await tester.pumpAndSettle();
+      final afterReturn = session.gets
+          .where((request) => request.path == detailPath)
+          .length;
+      expect(afterReturn, greaterThan(beforeReturn));
+      expect(find.text('RES-2002'), findsOneWidget);
+      expect(find.text('Cancha Sur'), findsOneWidget);
+    });
+
+    testWidgets('sin extensión de sede abre el pago con los respaldos', (
+      tester,
+    ) async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => bookingJson(
+          status: 'pending_payment',
+          paymentMethod: 'card',
+          paymentStatus: 'pending',
+          extensions: false,
+        );
+      await _pumpDetail(tester, session);
+      await tester.ensureVisible(find.text('Pagar reserva'));
+      await tester.tap(find.text('Pagar reserva'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pago de la reserva'), findsOneWidget);
+      expect(find.text('Sede de la reserva'), findsOneWidget);
+      expect(find.text('Cancha'), findsWidgets);
+      expect(find.text('Abrir enlace de pago'), findsOneWidget);
+    });
+  });
 }

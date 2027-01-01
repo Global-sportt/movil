@@ -34,19 +34,23 @@ flutter run -d emulator-5554 --dart-define-from-file=config/development.json
 
 # Simulador iOS con API local
 open -a Simulator
-BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter run -d <id-ios> --dart-define-from-file=config/development.json --dart-define=API_BASE_URL=http://127.0.0.1:3000/api/v1/
+BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter run -d <id-ios> --dart-define-from-file=config/development.json --dart-define=API_BASE_URL=http://127.0.0.1:3000/api/v1/ --dart-define=WEB_APP_URL=http://127.0.0.1:5173
 
 # Pruebas en Android o iOS
 flutter run -d <id> --dart-define-from-file=config/testing.json
 
 # Producción, solo después de confirmar el dominio y configurar firma
-flutter run -d <id> --release --dart-define-from-file=config/production.json --dart-define=API_BASE_URL=<url-https-aprobada>
+flutter run -d <id> --release --dart-define-from-file=config/production.json --dart-define=API_BASE_URL=<url-https-aprobada> --dart-define=WEB_APP_URL=<url-https-del-portal-aprobada>
 ```
 
-El entorno de pruebas usa la URL pública aportada por el equipo. Producción
-exige una URL HTTPS explícita con el prefijo de la API. Una configuración
-incompleta impide iniciar el cliente. Los archivos JSON se incluyen al
-compilar. Nunca guardes claves, tokens ni contraseñas en ellos.
+El entorno de pruebas usa la URL pública aportada por el equipo. `WEB_APP_URL`
+es la base del portal web de Global Sport y se usa para abrir el pago de una
+reserva con tarjeta en `/pagar/reserva/:bookingId`, sin credenciales en la URL.
+Desarrollo, pruebas y producción exigen una URL explícita; la API y el portal
+deben ser HTTPS (solo desarrollo admite HTTP en hosts locales como
+`10.0.2.2`, `127.0.0.1` o `localhost`). Una configuración incompleta impide
+iniciar el cliente. Los archivos JSON se incluyen al compilar. Nunca guardes
+claves, tokens ni contraseñas en ellos.
 
 Desde el acceso, toca **Comprobar conexión**. Se muestra el entorno y el
 servidor, y se consulta `GET auth/providers` sin credenciales. Para entrar,
@@ -101,15 +105,47 @@ fechas consulta `GET public/establishments/:slug/availability` con `date` y
 `spaceId` (mantiene la cancha al cambiar de día) y marca cada día como *Con
 horarios*, *Sin horarios* o *Por consultar* solo después de consultarlo; una
 respuesta tardía de otro día no reemplaza las franjas visibles. Elegir fecha,
-franja libre y medio de pago (efectivo o transferencia) crea la reserva con
-`POST bookings` enviando `spaceId`, los límites ISO exactos, `paymentMethod` y
-un `Idempotency-Key` por intento. Ante un fallo de red se reintenta la misma
-solicitud con la misma clave; ante `409 SLOT_TAKEN` se avisa, se limpia la
-franja y se renueva la disponibilidad; ante `409 IDEMPOTENCY_KEY_REUSED` se
-busca la reserva previa en `GET me/bookings` y no se crea otra. La confirmación
-muestra el estado devuelto por el servidor, el código, la fecha/hora en la zona
-del establecimiento y el total en su moneda. La app solo muestra acciones de
-reserva propias del Cliente y nunca expone aprobación, denegación ni recaudo.
+franja libre y medio de pago (efectivo, transferencia o tarjeta) crea la
+reserva con `POST bookings` enviando `spaceId`, los límites ISO exactos,
+`paymentMethod` y un `Idempotency-Key` por intento. Ante un fallo de red se
+reintenta la misma solicitud con la misma clave; ante `409 SLOT_TAKEN` se avisa,
+se limpia la franja y se renueva la disponibilidad; si ya no quedan horarios se
+muestra **No quedan horarios disponibles para esta fecha** y **Elegir otra
+fecha** conservando sede y cancha; ante `409 IDEMPOTENCY_KEY_REUSED` se busca la
+reserva previa en `GET me/bookings` y no se crea otra. La confirmación muestra
+el estado devuelto por el servidor, el código, la fecha/hora en la zona del
+establecimiento y el total en su moneda. La app solo muestra acciones de reserva
+propias del Cliente y nunca expone aprobación, denegación ni recaudo.
+
+### Pago de la reserva
+
+**Pago de la reserva** (`BookingPaymentPage`) se abre desde la confirmación de
+Nueva reserva y desde el detalle de una reserva propia. Consulta
+`GET me/bookings/:id` y muestra código, establecimiento, cancha, fecha/horario
+en la zona de la sede, valor/moneda y, por separado, el estado de la reserva y
+el del pago:
+
+- **Tarjeta**: reserva pendiente de pago con bloqueo temporal (`expiresAt`).
+  Muestra la cuenta regresiva en `mm:ss` (tope de 8 minutos del contrato), el
+  estado *Pago en curso* y **Abrir enlace de pago**, que abre
+  `WEB_APP_URL/pagar/reserva/:bookingId` en el navegador sin credenciales en la
+  URL. Antes de abrir o reabrir comprueba en la API que la reserva sigue
+  pendiente y vigente. Al reanudar la app refresca con un sondeo acotado y solo
+  la respuesta de la API confirma o cierra el pago; el retorno del navegador por
+  sí solo no acredita nada. Al vencer deshabilita el enlace y ofrece **Elegir
+  horario**, que vuelve a Nueva reserva con la misma sede, cancha, fecha y
+  medio; **Volver a elegir esta franja** aparece únicamente si la disponibilidad
+  actualizada aún muestra libre la franja anterior y así se crea una reserva
+  nueva con su propio plazo y enlace.
+- **Transferencia**: consulta `GET me/bookings/:id/transfer-instructions`,
+  muestra la llave congelada de la reserva y la acción **Copiar llave** (con
+  aviso de copiado), y trata carga, llave no disponible y error con
+  **Reintentar**. La confirmación de la reserva no se presenta como comprobante
+  de pago. Para reservas propias confirmadas por transferencia depende del
+  contrato de la API que habilita la llave en estado confirmado.
+- **Efectivo**: muestra valor, moneda e indicaciones para pagar en el
+  establecimiento, con estado de reserva y de pago separados, sin enlace web ni
+  llave de transferencia.
 
 ## Acceso, registro y código por WhatsApp
 

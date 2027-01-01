@@ -10,6 +10,7 @@ import '../auth/session_view_model.dart';
 import '../discovery/courts_repository.dart';
 import '../discovery/courts_section.dart';
 import 'booking_confirmation_page.dart';
+import 'booking_payment_page.dart';
 import 'booking_repository.dart';
 
 enum _DayAvailability { unknown, available, unavailable }
@@ -49,6 +50,9 @@ class BookingPage extends ConsumerStatefulWidget {
     required this.spaceName,
     required this.venueName,
     this.initialDate,
+    this.initialMethod,
+    this.previousStartsAt,
+    this.previousEndsAt,
     super.key,
   });
 
@@ -59,6 +63,14 @@ class BookingPage extends ConsumerStatefulWidget {
 
   /// Fecha consultada en la ficha de la sede; se conserva al abrir la reserva.
   final DateTime? initialDate;
+
+  /// Medio de pago preseleccionado al volver desde el pago vencido.
+  final BookingPaymentMethod? initialMethod;
+
+  /// Franja anterior para ofrecer «Volver a elegir esta franja» solo cuando la
+  /// disponibilidad actualizada confirma que sigue libre.
+  final DateTime? previousStartsAt;
+  final DateTime? previousEndsAt;
 
   @override
   ConsumerState<BookingPage> createState() => _BookingPageState();
@@ -72,7 +84,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
   late DateTime _date;
   final _dayState = <String, _DayAvailability>{};
   CourtSlot? _slot;
-  BookingPaymentMethod _method = BookingPaymentMethod.cash;
+  late BookingPaymentMethod _method;
   bool _submitting = false;
   String? _submitError;
   _Attempt? _attempt;
@@ -82,6 +94,7 @@ class _BookingPageState extends ConsumerState<BookingPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _method = widget.initialMethod ?? BookingPaymentMethod.cash;
     final now = ref.read(calendarClockProvider)();
     _today = DateUtils.dateOnly(now);
     final initial = widget.initialDate;
@@ -171,6 +184,29 @@ class _BookingPageState extends ConsumerState<BookingPage>
       _slot = null;
       _submitError = null;
     });
+  }
+
+  Future<void> _pickDate() async {
+    final now = ref.read(calendarClockProvider)();
+    final today = DateUtils.dateOnly(now);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: today,
+      lastDate: _shift(today, _horizonDays),
+      helpText: 'Elige la fecha',
+    );
+    if (picked == null || !mounted) return;
+    // El calendario pudo quedar abierto mientras cambiaba el día: se valida la
+    // fecha devuelta contra los límites vigentes antes de consultar.
+    _refreshDay();
+    final last = _shift(_today, _horizonDays);
+    final adjusted = picked.isBefore(_today)
+        ? _today
+        : picked.isAfter(last)
+        ? last
+        : picked;
+    if (!DateUtils.isSameDay(adjusted, _date)) _selectDate(adjusted);
   }
 
   @override
@@ -317,17 +353,52 @@ class _BookingPageState extends ConsumerState<BookingPage>
     }
     final free = _freeSlots(court);
     if (free.isEmpty) {
-      return const Notice(
-        'No hay horarios disponibles para esta fecha.',
-        error: false,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Notice(
+            'No quedan horarios disponibles para esta fecha.',
+            error: false,
+          ),
+          TextButton(
+            onPressed: _submitting ? null : _pickDate,
+            child: const Text('Elegir otra fecha'),
+          ),
+        ],
       );
     }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [for (final slot in free) _slotChip(slot, availability)],
+    CourtSlot? previous;
+    final previousStartsAt = widget.previousStartsAt;
+    final previousEndsAt = widget.previousEndsAt;
+    if (previousStartsAt != null && previousEndsAt != null) {
+      for (final slot in free) {
+        if (slot.startsAt.isAtSameMomentAs(previousStartsAt) &&
+            slot.endsAt.isAtSameMomentAs(previousEndsAt)) {
+          previous = slot;
+          break;
+        }
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (previous != null) ...[
+          _previousSlotButton(previous),
+          const SizedBox(height: 8),
+        ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [for (final slot in free) _slotChip(slot, availability)],
+        ),
+      ],
     );
   }
+
+  Widget _previousSlotButton(CourtSlot slot) => OutlinedButton(
+    onPressed: _submitting ? null : () => _chooseSlot(slot),
+    child: const Text('Volver a elegir esta franja'),
+  );
 
   Widget _dayChip(DateTime day) {
     final key = dateOnly(day);
@@ -670,6 +741,13 @@ class _BookingPageState extends ConsumerState<BookingPage>
     });
   }
 
+  BookingPaymentMethod? _methodFromWire(String wire) => switch (wire) {
+    'cash' => BookingPaymentMethod.cash,
+    'transfer' => BookingPaymentMethod.transfer,
+    'card' => BookingPaymentMethod.card,
+    _ => null,
+  };
+
   Future<void> _openConfirmation(Booking booking, String? timezone) async {
     setState(() {
       _submitting = false;
@@ -682,6 +760,14 @@ class _BookingPageState extends ConsumerState<BookingPage>
           venueName: widget.venueName,
           spaceName: widget.spaceName,
           timezone: timezone ?? '',
+          rebookTarget: BookingRebookTarget(
+            slug: widget.slug,
+            spaceId: widget.spaceId,
+            spaceName: widget.spaceName,
+            venueName: widget.venueName,
+            timezone: timezone,
+            paymentMethod: _methodFromWire(booking.paymentMethod) ?? _method,
+          ),
         ),
       ),
     );

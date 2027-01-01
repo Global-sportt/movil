@@ -503,4 +503,82 @@ void main() {
       );
     });
   });
+
+  group('pago de reserva propia', () {
+    test('crea con tarjeta y conserva el vencimiento devuelto', () async {
+      final session = FakeSession(Role.customer)
+        ..onPost = (path, body, headers) async => bookingJson(
+          status: 'pending_payment',
+          paymentMethod: 'card',
+          expiresAt: '2027-01-04T12:08:00.000Z',
+        );
+      final booking = await _create(
+        BookingRepository(session),
+        method: BookingPaymentMethod.card,
+      );
+      expect(session.posts.single.body['paymentMethod'], 'card');
+      expect(booking.isPendingPayment, isTrue);
+      expect(booking.expiresAt, DateTime.utc(2027, 1, 4, 12, 8));
+    });
+
+    test('consulta la llave de transferencia de la reserva propia', () async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => {
+          'bookingId': 'booking-uuid-1',
+          'publicCode': 'RES-0001',
+          'paymentMethod': 'transfer',
+          'status': 'confirmed',
+          'totalMinor': '45000',
+          'currency': 'COP',
+          'expiresAt': null,
+          'transferKey': 'llave-fria-1234',
+        };
+      final instructions = await BookingRepository(session)
+          .transferInstructions('booking-uuid-1');
+      expect(
+        session.gets.single.path,
+        'me/bookings/booking-uuid-1/transfer-instructions',
+      );
+      expect(instructions.transferKey, 'llave-fria-1234');
+      expect(instructions.totalMinor, BigInt.from(45000));
+      expect(instructions.status, 'confirmed');
+    });
+
+    test('rechaza instrucciones incompletas o reserva vacía', () async {
+      final session = FakeSession(Role.customer)
+        ..onGet = (path, params) async => {
+          'bookingId': 'booking-uuid-1',
+          'publicCode': 'RES-0001',
+          'paymentMethod': 'transfer',
+          'status': 'confirmed',
+          'totalMinor': '45000',
+          'currency': 'COP',
+          'expiresAt': null,
+        };
+      await expectLater(
+        BookingRepository(session).transferInstructions('booking-uuid-1'),
+        throwsA(
+          isA<Failure>().having((f) => f.kind, 'kind', Problem.invalidData),
+        ),
+      );
+      final requests = session.gets.length;
+      session.onGet = (path, params) async => {
+        'bookingId': 'booking-uuid-1',
+        'publicCode': 'RES-0001',
+        'paymentMethod': 'transfer',
+        'status': 'confirmed',
+        'totalMinor': '45000',
+        'currency': 'COP',
+        'expiresAt': null,
+        'transferKey': 'llave-fria-1234',
+      };
+      await expectLater(
+        BookingRepository(session).transferInstructions('  '),
+        throwsA(
+          isA<Failure>().having((f) => f.kind, 'kind', Problem.invalidData),
+        ),
+      );
+      expect(session.gets, hasLength(requests));
+    });
+  });
 }

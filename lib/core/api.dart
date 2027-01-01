@@ -3,11 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum Environment { development, testing, production }
 
+const _localHosts = ['10.0.2.2', '127.0.0.1', 'localhost'];
+
 class AppConfig {
-  AppConfig(this.environment, String url) : base = Uri.parse(url) {
+  AppConfig(this.environment, String url, {String webUrl = ''})
+    : base = Uri.parse(url),
+      webBase = Uri.parse(webUrl) {
     final local =
         environment == Environment.development &&
-        const ['10.0.2.2', '127.0.0.1', 'localhost'].contains(base.host);
+        _localHosts.contains(base.host);
     if (base.host.isEmpty ||
         base.userInfo.isNotEmpty ||
         base.hasQuery ||
@@ -15,10 +19,45 @@ class AppConfig {
         !(base.scheme == 'https' || (local && base.scheme == 'http'))) {
       throw const FormatException('Configura API_BASE_URL para este entorno.');
     }
+    if (webBase.toString().isNotEmpty) {
+      final localWeb =
+          environment == Environment.development &&
+          _localHosts.contains(webBase.host);
+      if (webBase.host.isEmpty ||
+          webBase.userInfo.isNotEmpty ||
+          webBase.hasQuery ||
+          webBase.hasFragment ||
+          !(webBase.scheme == 'https' ||
+              (localWeb && webBase.scheme == 'http'))) {
+        throw const FormatException('Configura WEB_APP_URL para este entorno.');
+      }
+    }
   }
   final Environment environment;
   final Uri base;
+
+  /// Base del portal web de Global Sport; se usa para abrir el pago de una
+  /// reserva con tarjeta. Nunca incluye credenciales ni parámetros.
+  final Uri webBase;
   String get url => '${base.toString().replaceFirst(RegExp(r'/+$'), '')}/';
+
+  /// Enlace del portal para pagar una reserva propia:
+  /// `WEB_APP_URL/pagar/reserva/:bookingId`, sin credenciales en la URL.
+  Uri bookingPaymentUri(String bookingId) {
+    final id = bookingId.trim();
+    if (id.isEmpty) {
+      throw const FormatException('La reserva no es válida.');
+    }
+    if (webBase.host.isEmpty) {
+      throw const FormatException('Configura WEB_APP_URL para este entorno.');
+    }
+    return Uri(
+      scheme: webBase.scheme,
+      host: webBase.host,
+      port: webBase.hasPort ? webBase.port : null,
+      path: '/pagar/reserva/${Uri.encodeComponent(id)}',
+    );
+  }
 }
 
 final configProvider = Provider<AppConfig>(

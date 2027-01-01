@@ -109,3 +109,8 @@ class FakeSession extends SessionViewModel {
     return (await handler(path, params)) as T;
   }
 }
+
+Json expiredPendingBookingJson() => {
+  ...bookingJson(status: 'pending_payment', paymentMethod: 'card'),
+  'expiresAt': fixedNow.toIso8601String(),
+};

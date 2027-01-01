@@ -239,3 +239,5 @@ src/modules/spaces/dto/price-rules.dto.ts.
 COP se expresa en pesos enteros: `45000` representa $45.000, sin dividir por 100. Las demás monedas usan la tabla ISO 4217 explícita compartida con API y cliente. Los campos `Minor` conservan su nombre por compatibilidad.
 
 La adopción de pesos enteros depende de [cliente #42](https://github.com/Global-sportt/cliente/pull/42) y [API #94](https://github.com/Global-sportt/api/pull/94). No desplegar sobre tarifas antiguas en centavos. Los datos actuales son de prueba: reconfigurar las tarifas y crear nuevas reservas y saldos antes de probar cobros. No dividir globalmente por 100, porque otros flujos ya usan pesos enteros.
+
+La cobertura del PR de pago de reservas y sus dependencias de API se documentan en [la revisión frente a ClickUp](docs/revision-reservas-pr9.md).

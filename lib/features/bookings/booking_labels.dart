@@ -12,7 +12,7 @@ const _statusLabels = {
   'checked_in': 'En cancha',
   'completed': 'Completada',
   'cancelled': 'Cancelada',
-  'expired': 'Pendiente',
+  'expired': 'Vencida',
   'no_show': 'No asistió',
 };
 
@@ -46,7 +46,11 @@ bool isActiveBookingStatus(String status) => _activeStatuses.contains(status);
 
 /// Próxima: sigue activa y su franja todavía no termina.
 bool isUpcomingBooking(MyBooking booking, DateTime now) =>
-    isActiveBookingStatus(booking.status) && booking.endsAt.isAfter(now);
+    isActiveBookingStatus(booking.status) &&
+    !(booking.status == 'pending_payment' &&
+        booking.expiresAt != null &&
+        !booking.expiresAt!.isAfter(now)) &&
+    booking.endsAt.isAfter(now);
 
 /// El Cliente puede cancelar solo una reserva propia pendiente o confirmada
 /// antes de su hora de inicio; la API además valida el día operativo abierto.
@@ -105,9 +109,14 @@ String bookingErrorMessage(Object? error) =>
 DateTime? nextUpcomingBoundary(Iterable<MyBooking> bookings, DateTime now) {
   DateTime? next;
   for (final booking in bookings) {
-    if (!isActiveBookingStatus(booking.status)) continue;
-    if (!booking.endsAt.isAfter(now)) continue;
-    if (next == null || booking.endsAt.isBefore(next)) next = booking.endsAt;
+    if (!isUpcomingBooking(booking, now)) continue;
+    final expiry = booking.status == 'pending_payment'
+        ? booking.expiresAt
+        : null;
+    final boundary = expiry != null && expiry.isBefore(booking.endsAt)
+        ? expiry
+        : booking.endsAt;
+    if (next == null || boundary.isBefore(next)) next = boundary;
   }
   return next;
 }

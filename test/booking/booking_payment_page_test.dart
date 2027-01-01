@@ -15,91 +15,7 @@ import 'package:movil/features/discovery/courts_section.dart';
 
 import '../auth/mocks/session_mock.dart' show testing;
 import 'mocks/booking_mock.dart';
-
-const paymentBookingId = '11111111-1111-4111-8111-111111111111';
-const paymentDetailPath = 'me/bookings/$paymentBookingId';
-const paymentInstructionsPath =
-    'me/bookings/$paymentBookingId/transfer-instructions';
-final paymentNow = DateTime.utc(2027, 1, 4, 12);
-
-Json paymentBookingJson({
-  String id = paymentBookingId,
-  String publicCode = 'RES-2001',
-  String status = 'pending_payment',
-  String paymentMethod = 'card',
-  String? expiresAt = '2027-01-04T12:08:00.000Z',
-  String? paymentStatus,
-  String? spaceSlug,
-  String? establishmentSlug = 'sede-norte',
-  String? timezone = 'America/Bogota',
-}) => {
-  'id': id,
-  'publicCode': publicCode,
-  'establishmentId': 'est-1',
-  'spaceId': 'space-1',
-  'playerId': 'user-1',
-  'createdByUserId': 'user-1',
-  'status': status,
-  'paymentMethod': paymentMethod,
-  'totalMinor': '45000',
-  'currency': 'COP',
-  'startsAt': '2027-01-05T15:00:00.000Z',
-  'endsAt': '2027-01-05T16:00:00.000Z',
-  'expiresAt': expiresAt,
-  'createdAt': '2027-01-04T10:00:00.000Z',
-  'updatedAt': '2027-01-04T10:00:00.000Z',
-  'establishment': {
-    'id': 'est-1',
-    'name': 'Sede Norte',
-    'timezone': ?timezone,
-    'slug': ?establishmentSlug,
-  },
-  'space': {'id': 'space-1', 'name': 'Cancha Norte', 'slug': ?spaceSlug},
-  'paymentStatus': ?paymentStatus,
-};
-
-Json transferInstructionsJson({
-  String transferKey = 'llave-fria-1234',
-  String status = 'confirmed',
-}) => {
-  'bookingId': paymentBookingId,
-  'publicCode': 'RES-2001',
-  'paymentMethod': 'transfer',
-  'status': status,
-  'totalMinor': '45000',
-  'currency': 'COP',
-  'expiresAt': null,
-  'transferKey': transferKey,
-};
-
-class PaymentBackend {
-  PaymentBackend(this.detail);
-
-  Json detail;
-  final detailQueue = <Json>[];
-  Json? instructions;
-  Object? detailError;
-  Object? instructionsError;
-  final paths = <String>[];
-
-  Future<Object?> onGet(String path, Json? params) async {
-    paths.add(path);
-    if (path == paymentDetailPath) {
-      if (detailError != null) {
-        final error = detailError!;
-        detailError = null;
-        throw error;
-      }
-      if (detailQueue.isNotEmpty) return detailQueue.removeAt(0);
-      return detail;
-    }
-    if (path == paymentInstructionsPath) {
-      if (instructionsError != null) throw instructionsError!;
-      return instructions!;
-    }
-    throw StateError('GET no simulado: $path');
-  }
-}
+import 'mocks/booking_payment_mock.dart';
 
 FakeSession _session(PaymentBackend backend) =>
     FakeSession(Role.customer)..onGet = backend.onGet;
@@ -399,27 +315,30 @@ void main() {
     expect(backend.paths, isEmpty);
   });
 
-  testWidgets('tarjeta sin vencimiento permite abrir el enlace sin contador', (
-    tester,
-  ) async {
-    final backend = PaymentBackend(paymentBookingJson(expiresAt: null));
-    final launched = <Uri>[];
-    await _pumpPayment(
-      tester,
-      session: _session(backend),
-      launcher: (uri) async {
-        launched.add(uri);
-        return true;
-      },
-    );
-    expect(
-      find.text('Completa el pago mientras la reserva siga pendiente.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Tiempo restante'), findsNothing);
-    await tapVisible(tester, 'Abrir enlace de pago');
-    expect(launched, hasLength(1));
-  });
+  testWidgets(
+    'tarjeta sin vencimiento no permite abrir un enlace sin vigencia',
+    (tester) async {
+      final backend = PaymentBackend(paymentBookingJson(expiresAt: null));
+      final launched = <Uri>[];
+      await _pumpPayment(
+        tester,
+        session: _session(backend),
+        launcher: (uri) async {
+          launched.add(uri);
+          return true;
+        },
+      );
+      expect(
+        find.text(
+          'No se pudo verificar el plazo de pago. Actualiza el estado.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Tiempo restante'), findsNothing);
+      await tapVisible(tester, 'Abrir enlace de pago');
+      expect(launched, isEmpty);
+    },
+  );
 
   testWidgets(
     'reserva cancelada deshabilita el enlace y pide volver a la sede',
@@ -744,5 +663,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('llave-usuario-1'), findsNothing);
     expect(find.text('llave-usuario-2'), findsOneWidget);
+  });
+  testWidgets(
+    'un detalle cancelado no vuelve al initial confirmado durante una recarga fallida',
+    (tester) async {
+      final initial = MyBooking.fromJson(
+        paymentBookingJson(paymentMethod: 'transfer', status: 'confirmed'),
+      );
+      final backend = PaymentBackend(
+        paymentBookingJson(paymentMethod: 'transfer', status: 'cancelled'),
+      )..instructions = transferInstructionsJson();
+      await _pumpPayment(tester, session: _session(backend), initial: initial);
+      expect(find.text('Copiar llave'), findsNothing);
+      backend.detailError = const Failure(Problem.connection);
+      ProviderScope.containerOf(tester.element(find.byType(BookingPaymentPage)))
+          .invalidate(myBookingDetailProvider(paymentBookingId));
+      await tester.pumpAndSettle();
+      expect(find.text('Copiar llave'), findsNothing);
+      expect(find.text('La reserva ya no está activa.'), findsOneWidget);
+    },
+  );
+  testWidgets('un 404 del detalle oculta instrucciones guardadas', (
+    tester,
+  ) async {
+    final detail = paymentBookingJson(
+      paymentMethod: 'transfer',
+      status: 'confirmed',
+    );
+    final backend = PaymentBackend(detail)
+      ..instructions = transferInstructionsJson();
+    await _pumpPayment(
+      tester,
+      session: _session(backend),
+      initial: MyBooking.fromJson(detail),
+    );
+    expect(find.text('Copiar llave'), findsOneWidget);
+    backend.detailError = const Failure(Problem.http, 404);
+    ProviderScope.containerOf(tester.element(find.byType(BookingPaymentPage)))
+        .invalidate(myBookingDetailProvider(paymentBookingId));
+    await tester.pumpAndSettle();
+    expect(find.text('Copiar llave'), findsNothing);
+    expect(find.text('Esa reserva ya no está disponible.'), findsOneWidget);
   });
 }

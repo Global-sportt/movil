@@ -207,7 +207,8 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
       setState(() => _notice = 'La reserva ya no está pendiente de pago.');
       return;
     }
-    if (bookingHoldExpired(booking.expiresAt, now)) {
+    if (booking.expiresAt == null ||
+        bookingHoldExpired(booking.expiresAt, now)) {
       setState(() => _notice = 'El plazo para pagar venció.');
       return;
     }
@@ -224,7 +225,10 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
       final fresh = fetched.fresh;
       _syncAfterRefresh(fetched.previous, fresh);
       if (fresh.status != 'pending_payment') return;
-      if (bookingHoldExpired(fresh.expiresAt, _now())) return;
+      if (fresh.expiresAt == null ||
+          bookingHoldExpired(fresh.expiresAt, _now())) {
+        return;
+      }
       final Uri uri;
       try {
         uri = ref.read(configProvider).bookingPaymentUri(fresh.id);
@@ -378,10 +382,17 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
       ref.invalidate(bookingTransferInstructionsProvider(widget.bookingId));
     });
     final detail = ref.watch(myBookingDetailProvider(widget.bookingId));
-    final providerBooking = detail.hasError || detail.isLoading
+    final error = detail.error;
+    final unavailable =
+        error is Failure &&
+        (error.status == 401 || error.status == 403 || error.status == 404);
+    final providerBooking =
+        unavailable || (_dropInitial && (detail.isLoading || detail.hasError))
         ? null
         : detail.value;
-    final booking = providerBooking ?? (_dropInitial ? null : widget.initial);
+    final booking =
+        providerBooking ??
+        (_dropInitial || unavailable ? null : widget.initial);
     final loadError = detail.hasError
         ? bookingErrorMessage(detail.error)
         : null;
@@ -528,10 +539,12 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
           key: const ValueKey('booking-payment-countdown'),
         )
       else
-        const Text('Completa el pago mientras la reserva siga pendiente.'),
+        const Text(
+          'No se pudo verificar el plazo de pago. Actualiza el estado.',
+        ),
       const SizedBox(height: 12),
       FilledButton(
-        onPressed: _opening || _polling
+        onPressed: _opening || _polling || remaining == null
             ? null
             : () => _openPaymentLink(booking),
         child: Text(

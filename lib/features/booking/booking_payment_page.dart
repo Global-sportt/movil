@@ -71,7 +71,6 @@ class BookingPaymentPage extends ConsumerStatefulWidget {
 
 class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
     with WidgetsBindingObserver {
-  MyBooking? _latest;
   Timer? _tick;
   bool _opening = false;
   bool _polling = false;
@@ -137,6 +136,17 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
     }
   }
 
+  /// Única fuente de verdad del detalle: refresca el proveedor y devuelve el
+  /// valor anterior para detectar transiciones de estado.
+  Future<({MyBooking? previous, MyBooking fresh})> _fetchFreshDetail() async {
+    final family = myBookingDetailProvider(widget.bookingId);
+    final current = ref.read(family);
+    final previous = current.hasValue ? current.value : null;
+    ref.invalidate(family);
+    final fresh = await ref.read(family.future);
+    return (previous: previous, fresh: fresh);
+  }
+
   void _leavePaymentAction() {
     if (_refreshPending && !_polling) {
       _refreshPending = false;
@@ -157,7 +167,6 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
     _polling = true;
     if (mounted) setState(() => _notice = null);
     try {
-      final repository = ref.read(myBookingsRepositoryProvider);
       final delays = ref.read(bookingPaymentPollDelaysProvider);
       final sessionUserId = _sessionUserId();
       for (final delay in delays) {
@@ -166,27 +175,27 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
         }
         if (!mounted) return;
         try {
-          final fresh = await repository.detail(widget.bookingId);
+          final fetched = await _fetchFreshDetail();
           if (!_sameSession(sessionUserId)) return;
-          final previous = _latest ?? (_dropInitial ? null : widget.initial);
-          setState(() {
-            _latest = fresh;
-            _notice = null;
-            _copied = false;
-          });
-          _syncAfterRefresh(previous, fresh);
-          if (fresh.status != 'pending_payment') return;
-        } on Failure catch (error) {
-          if (!_sameSession(sessionUserId)) return;
-          setState(() => _notice = bookingErrorMessage(error));
+          _syncAfterRefresh(fetched.previous, fetched.fresh);
+          if (mounted) {
+            setState(() {
+              _notice = null;
+              _copied = false;
+            });
+          }
+          if (fetched.fresh.status != 'pending_payment') return;
+        } on Failure {
+          // El proveedor conserva el error para mostrar el aviso con reintento.
           return;
         }
       }
     } finally {
       _polling = false;
-      if (_refreshPending && mounted) {
+      if (mounted) {
+        _leavePaymentAction();
+      } else {
         _refreshPending = false;
-        unawaited(_refreshAfterReturn());
       }
     }
   }
@@ -210,13 +219,10 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
       final sessionUserId = _sessionUserId();
       // Antes de abrir o reabrir el enlace se comprueba en la API que el
       // bloqueo exclusivo de la reserva sigue vigente y a nombre del jugador.
-      final fresh = await ref
-          .read(myBookingsRepositoryProvider)
-          .detail(booking.id);
+      final fetched = await _fetchFreshDetail();
       if (!_sameSession(sessionUserId)) return;
-      final previous = _latest ?? (_dropInitial ? null : widget.initial);
-      setState(() => _latest = fresh);
-      _syncAfterRefresh(previous, fresh);
+      final fresh = fetched.fresh;
+      _syncAfterRefresh(fetched.previous, fresh);
       if (fresh.status != 'pending_payment') return;
       if (bookingHoldExpired(fresh.expiresAt, _now())) return;
       final Uri uri;
@@ -236,8 +242,8 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
               _notice = 'No pudimos abrir el enlace de pago. Intenta de nuevo.',
         );
       }
-    } on Failure catch (error) {
-      if (mounted) setState(() => _notice = bookingErrorMessage(error));
+    } on Failure {
+      // El error de la API queda en el proveedor y se muestra con reintento.
     } on Exception {
       if (mounted) {
         setState(
@@ -319,20 +325,19 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
     _polling = true;
     if (mounted) setState(() => _notice = null);
     try {
-      final fresh = await ref
-          .read(myBookingsRepositoryProvider)
-          .detail(widget.bookingId);
+      final fetched = await _fetchFreshDetail();
       if (!_sameSession(sessionUserId)) return;
-      final previous = _latest ?? (_dropInitial ? null : widget.initial);
-      setState(() => _latest = fresh);
-      _syncAfterRefresh(previous, fresh);
-    } on Failure catch (error) {
-      if (_sameSession(sessionUserId)) {
-        setState(() => _notice = bookingErrorMessage(error));
-      }
+      _syncAfterRefresh(fetched.previous, fetched.fresh);
+    } on Failure {
+      // El error queda en el proveedor y se muestra con reintento.
     } finally {
       _polling = false;
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+        _leavePaymentAction();
+      } else {
+        _refreshPending = false;
+      }
     }
   }
 
@@ -366,7 +371,6 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
         return;
       }
       setState(() {
-        _latest = null;
         _dropInitial = true;
         _notice = null;
         _copied = false;
@@ -377,8 +381,7 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
     final providerBooking = detail.hasError || detail.isLoading
         ? null
         : detail.value;
-    final booking =
-        _latest ?? providerBooking ?? (_dropInitial ? null : widget.initial);
+    final booking = providerBooking ?? (_dropInitial ? null : widget.initial);
     final loadError = detail.hasError
         ? bookingErrorMessage(detail.error)
         : null;
@@ -455,10 +458,8 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
           if (loadError != null) ...[
             Notice(loadError),
             TextButton(
-              onPressed: () {
-                setState(() => _latest = null);
-                ref.invalidate(myBookingDetailProvider(widget.bookingId));
-              },
+              onPressed: () =>
+                  ref.invalidate(myBookingDetailProvider(widget.bookingId)),
               child: const Text('Reintentar'),
             ),
           ],

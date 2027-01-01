@@ -187,8 +187,8 @@ class _BookingPageState extends ConsumerState<BookingPage>
   }
 
   Future<void> _pickDate() async {
-    final now = ref.read(calendarClockProvider)();
-    final today = DateUtils.dateOnly(now);
+    _refreshDay();
+    final today = _today;
     final picked = await showDatePicker(
       context: context,
       initialDate: _date,

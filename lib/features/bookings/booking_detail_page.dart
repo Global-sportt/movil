@@ -248,7 +248,7 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
           if (_cancelError != null) Notice(_cancelError!),
           const SizedBox(height: 12),
           OutlinedButton(
-            onPressed: _reloadingAfterCancel
+            onPressed: _reloadingAfterCancel || _cancelling
                 ? null
                 : () => _openPayment(booking),
             child: Text(

@@ -51,11 +51,12 @@ class AppConfig {
     if (webBase.host.isEmpty) {
       throw const FormatException('Configura WEB_APP_URL para este entorno.');
     }
+    final basePath = webBase.path.replaceFirst(RegExp(r'/+$'), '');
     return Uri(
       scheme: webBase.scheme,
       host: webBase.host,
       port: webBase.hasPort ? webBase.port : null,
-      path: '/pagar/reserva/${Uri.encodeComponent(id)}',
+      path: '$basePath/pagar/reserva/${Uri.encodeComponent(id)}',
     );
   }
 }

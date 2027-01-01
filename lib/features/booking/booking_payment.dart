@@ -64,6 +64,9 @@ String transferInstructionsError(Object? error) {
       case 'BOOKING_EXPIRED':
         return 'El plazo de la reserva venció.';
     }
+    if (error.status == 409) {
+      return 'La llave de transferencia no está disponible para esta reserva.';
+    }
     if (error.status == 404) return 'Esa reserva ya no está disponible.';
   }
   return errorMessage(error);

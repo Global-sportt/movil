@@ -108,6 +108,10 @@ void main() {
         'El plazo de la reserva venció.',
       );
       expect(
+        transferInstructionsError(const Failure(Problem.http, 409)),
+        'La llave de transferencia no está disponible para esta reserva.',
+      );
+      expect(
         transferInstructionsError(const Failure(Problem.http, 404)),
         'Esa reserva ya no está disponible.',
       );
@@ -129,6 +133,15 @@ void main() {
       expect(uri.userInfo, isEmpty);
       expect(uri.hasQuery, isFalse);
       expect(uri.hasFragment, isFalse);
+      final prefixed = AppConfig(
+        Environment.testing,
+        'https://api.example.test/api/v1/',
+        webUrl: 'https://portal.example.test/mobile/',
+      );
+      expect(
+        prefixed.bookingPaymentUri('abc-123').toString(),
+        'https://portal.example.test/mobile/pagar/reserva/abc-123',
+      );
     });
 
     test('valida WEB_APP_URL por entorno y exige valor al usarlo', () {

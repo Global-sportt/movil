@@ -572,6 +572,18 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
       'Pago por transferencia',
       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
     );
+    if (booking.status == 'checked_in') {
+      return [
+        header,
+        const SizedBox(height: 8),
+        Notice(
+          booking.paymentStatus == 'paid'
+              ? 'El pago de la reserva ya está registrado.'
+              : 'La reserva está en cancha; consulta el estado del pago en la sede.',
+          error: false,
+        ),
+      ];
+    }
     final active =
         booking.status == 'pending_payment' || booking.status == 'confirmed';
     if (!active) {

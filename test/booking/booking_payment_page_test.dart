@@ -500,6 +500,57 @@ void main() {
     expect(backend.paths, isNot(contains(paymentInstructionsPath)));
   });
 
+  testWidgets(
+    'transferencia en cancha con pago registrado no pide transferir',
+    (tester) async {
+      final backend = PaymentBackend(
+        paymentBookingJson(
+          paymentMethod: 'transfer',
+          status: 'checked_in',
+          expiresAt: null,
+          paymentStatus: 'paid',
+        ),
+      );
+      await _pumpPayment(tester, session: _session(backend));
+      expect(find.text('Pago por transferencia'), findsOneWidget);
+      expect(
+        find.text('El pago de la reserva ya está registrado.'),
+        findsOneWidget,
+      );
+      expect(find.text('La reserva ya no está activa.'), findsNothing);
+      expect(find.text('En cancha'), findsOneWidget);
+      expect(find.text('Pagado'), findsOneWidget);
+      expect(find.text('Copiar llave'), findsNothing);
+      expect(backend.paths, isNot(contains(paymentInstructionsPath)));
+    },
+  );
+
+  testWidgets('transferencia en cancha sin pago confirmado remite a la sede', (
+    tester,
+  ) async {
+    final backend = PaymentBackend(
+      paymentBookingJson(
+        paymentMethod: 'transfer',
+        status: 'checked_in',
+        expiresAt: null,
+        paymentStatus: 'pending',
+      ),
+    );
+    await _pumpPayment(tester, session: _session(backend));
+    expect(find.text('Pago por transferencia'), findsOneWidget);
+    expect(
+      find.text(
+        'La reserva está en cancha; consulta el estado del pago en la sede.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('La reserva ya no está activa.'), findsNothing);
+    expect(find.text('En cancha'), findsOneWidget);
+    expect(find.text('Pendiente'), findsOneWidget);
+    expect(find.text('Copiar llave'), findsNothing);
+    expect(backend.paths, isNot(contains(paymentInstructionsPath)));
+  });
+
   testWidgets('efectivo inactivo no muestra instrucciones de pago', (
     tester,
   ) async {

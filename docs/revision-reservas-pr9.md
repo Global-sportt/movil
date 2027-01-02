@@ -16,6 +16,7 @@ Referencia: https://github.com/Global-sportt/movil/pull/9 (feature/movil-reserva
 ## Correcciones adicionales del móvil
 
 - Una recarga fallida conserva el último detalle recibido; no vuelve a un `initial` antiguo que podría mostrar instrucciones después de una cancelación.
+- Las reservas por transferencia en cancha muestran el pago registrado o remiten a la sede, sin pedir la llave.
 - Las reservas expiradas se rotulan Vencida.
 - Los datos/dobles del pago se extraen a `test/booking/mocks/booking_payment_mock.dart`.
 

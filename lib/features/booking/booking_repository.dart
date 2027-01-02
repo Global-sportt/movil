@@ -5,19 +5,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api.dart';
 import '../auth/session_view_model.dart';
 
-/// Medios de pago disponibles en la app: efectivo y transferencia. La tarjeta
-/// llega con el flujo de DaviPay de una tarea aparte.
-enum BookingPaymentMethod { cash, transfer }
+/// Medios de pago disponibles en la app: efectivo, transferencia y tarjeta.
+/// La tarjeta crea una reserva pendiente de pago con bloqueo temporal y se
+/// completa en el portal web con DaviPay.
+enum BookingPaymentMethod { cash, transfer, card }
 
 extension BookingPaymentMethodWire on BookingPaymentMethod {
   String get wire => switch (this) {
     BookingPaymentMethod.cash => 'cash',
     BookingPaymentMethod.transfer => 'transfer',
+    BookingPaymentMethod.card => 'card',
   };
 
   String get label => switch (this) {
     BookingPaymentMethod.cash => 'Efectivo',
     BookingPaymentMethod.transfer => 'Transferencia',
+    BookingPaymentMethod.card => 'Tarjeta',
   };
 }
 
@@ -91,6 +94,49 @@ class Booking {
 
   bool get isConfirmed => status == 'confirmed';
   bool get isPendingPayment => status == 'pending_payment';
+}
+
+/// `GET /me/bookings/:id/transfer-instructions`: llave congelada al crear la
+/// reserva. La API solo la entrega al dueño de una reserva pendiente por
+/// transferencia; cualquier otro caso responde error sin exponer la llave.
+class BookingTransferInstructions {
+  BookingTransferInstructions._({
+    required this.bookingId,
+    required this.publicCode,
+    required this.paymentMethod,
+    required this.status,
+    required this.totalMinor,
+    required this.currency,
+    required this.expiresAt,
+    required this.transferKey,
+  });
+
+  factory BookingTransferInstructions.fromJson(Json value) {
+    final totalMinor = BigInt.tryParse(_text(value, 'totalMinor'));
+    if (totalMinor == null || totalMinor.isNegative) {
+      throw const Failure(Problem.invalidData);
+    }
+    final expiresAt = value['expiresAt'];
+    return BookingTransferInstructions._(
+      bookingId: _text(value, 'bookingId'),
+      publicCode: _text(value, 'publicCode'),
+      paymentMethod: _text(value, 'paymentMethod'),
+      status: _text(value, 'status'),
+      totalMinor: totalMinor,
+      currency: _text(value, 'currency'),
+      expiresAt: expiresAt is String ? DateTime.tryParse(expiresAt) : null,
+      transferKey: _text(value, 'transferKey'),
+    );
+  }
+
+  final String bookingId;
+  final String publicCode;
+  final String paymentMethod;
+  final String status;
+  final BigInt totalMinor;
+  final String currency;
+  final DateTime? expiresAt;
+  final String transferKey;
 }
 
 /// Clave de idempotencia por intento de reserva: UUID v4 aleatorio.
@@ -206,6 +252,20 @@ class BookingRepository {
     }
   }
 
+  /// `GET /me/bookings/:id/transfer-instructions`: solo devuelve la llave de
+  /// una reserva propia pendiente por transferencia.
+  Future<BookingTransferInstructions> transferInstructions(
+    String bookingId,
+  ) async {
+    final id = bookingId.trim();
+    if (id.isEmpty) throw const Failure(Problem.invalidData);
+    final data = await _session.get<Object?>(
+      'me/bookings/${Uri.encodeComponent(id)}/transfer-instructions',
+    );
+    if (data is! Json) throw const Failure(Problem.invalidData);
+    return BookingTransferInstructions.fromJson(data);
+  }
+
   ({List<dynamic> items, bool hasMore, String? nextCursor}) _bookingPage(
     Object? data,
   ) {
@@ -242,6 +302,16 @@ class BookingRepository {
   }
 }
 
-final bookingRepositoryProvider = Provider(
-  (ref) => BookingRepository(ref.watch(sessionProvider.notifier)),
-);
+final bookingRepositoryProvider = Provider((ref) {
+  // La sesión autenticada forma parte de la identidad del repositorio: al
+  // cambiar de usuario se descartan las consultas en curso del anterior.
+  ref.watch(sessionProvider.select((state) => state.value?.id));
+  return BookingRepository(ref.watch(sessionProvider.notifier));
+});
+
+final bookingTransferInstructionsProvider = FutureProvider.autoDispose
+    .family<BookingTransferInstructions, String>(
+      (ref, bookingId) =>
+          ref.watch(bookingRepositoryProvider).transferInstructions(bookingId),
+      retry: (_, _) => null,
+    );

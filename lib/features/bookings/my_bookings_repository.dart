@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../auth/session_view_model.dart';
+import '../booking/booking_repository.dart';
 import '../discovery/courts_repository.dart';
 
 String _requiredText(Json value, String key) {
@@ -40,8 +41,10 @@ class MyBooking {
     required this.endsAt,
     required this.expiresAt,
     required this.establishmentName,
+    required this.establishmentSlug,
     required this.establishmentTimezone,
     required this.spaceName,
+    required this.spaceSlug,
     required this.paymentStatus,
   });
 
@@ -69,10 +72,14 @@ class MyBooking {
       establishmentName: establishment is Json
           ? _optionalText(establishment, 'name')
           : null,
+      establishmentSlug: establishment is Json
+          ? _optionalText(establishment, 'slug')
+          : null,
       establishmentTimezone: establishment is Json
           ? _optionalText(establishment, 'timezone')
           : null,
       spaceName: space is Json ? _optionalText(space, 'name') : null,
+      spaceSlug: space is Json ? _optionalText(space, 'slug') : null,
       paymentStatus: paymentStatus is String && paymentStatus.trim().isNotEmpty
           ? paymentStatus
           : null,
@@ -91,8 +98,10 @@ class MyBooking {
   final DateTime endsAt;
   final DateTime? expiresAt;
   final String? establishmentName;
+  final String? establishmentSlug;
   final String? establishmentTimezone;
   final String? spaceName;
+  final String? spaceSlug;
   final String? paymentStatus;
 }
 
@@ -306,6 +315,7 @@ final bookingSessionScopeProvider = Provider<void>((ref) {
     if (previous != next && (previous != null || next == null)) {
       ref.invalidate(myBookingsProvider);
       ref.invalidate(myBookingDetailProvider);
+      ref.invalidate(bookingTransferInstructionsProvider);
     }
   });
 });

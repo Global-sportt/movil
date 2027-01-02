@@ -5,6 +5,7 @@ import 'package:movil/features/auth/session_repository.dart';
 final testing = AppConfig(
   Environment.testing,
   'https://api.example.test/api/v1/',
+  webUrl: 'https://app.example.test',
 );
 const email = 'cliente@example.test';
 const password = '  clave-ñ¹  ';

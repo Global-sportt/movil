@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
 import '../../core/theme.dart';
+import '../booking/booking_payment_page.dart';
+import '../booking/booking_repository.dart'
+    show BookingPaymentMethod, BookingPaymentMethodWire;
 import '../discovery/courts_section.dart';
 import 'booking_labels.dart';
 import 'my_bookings_repository.dart';
@@ -52,6 +55,40 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
     _boundary = Timer(delay, () {
       if (mounted) setState(() {});
     });
+  }
+
+  BookingRebookTarget? _rebookTarget(MyBooking booking) {
+    final slug = booking.establishmentSlug;
+    if (slug == null || slug.isEmpty) return null;
+    BookingPaymentMethod? method;
+    for (final value in BookingPaymentMethod.values) {
+      if (value.wire == booking.paymentMethod) method = value;
+    }
+    return BookingRebookTarget(
+      slug: slug,
+      spaceId: booking.spaceId,
+      spaceName: booking.spaceName ?? 'Cancha',
+      venueName: booking.establishmentName ?? 'Sede de la reserva',
+      timezone: booking.establishmentTimezone,
+      paymentMethod: method,
+    );
+  }
+
+  Future<void> _openPayment(MyBooking booking) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BookingPaymentPage(
+          bookingId: booking.id,
+          initial: booking,
+          timezone: booking.establishmentTimezone,
+          rebookTarget: _rebookTarget(booking),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _updated = null);
+    ref.invalidate(myBookingDetailProvider(widget.bookingId));
+    ref.invalidate(myBookingsProvider);
   }
 
   Future<void> _confirmCancel(MyBooking booking) async {
@@ -210,6 +247,17 @@ class _BookingDetailPageState extends ConsumerState<BookingDetailPage> {
           _Fact(label: 'Valor', value: bookingPriceLabel(booking)),
           if (_cancelError != null) Notice(_cancelError!),
           const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: _reloadingAfterCancel || _cancelling
+                ? null
+                : () => _openPayment(booking),
+            child: Text(
+              booking.status == 'pending_payment'
+                  ? 'Pagar reserva'
+                  : 'Ver pago',
+            ),
+          ),
+          const SizedBox(height: 8),
           if (!_reloadingAfterCancel && canCancelBooking(booking, now))
             FilledButton(
               onPressed: _cancelling ? null : () => _confirmCancel(booking),

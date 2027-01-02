@@ -24,13 +24,25 @@ MyBooking _booking({
 );
 
 void main() {
+  test('un hold vencido desaparece de próximas sin esperar la limpieza', () {
+    final booking = MyBooking.fromJson(expiredPendingBookingJson());
+    expect(isUpcomingBooking(booking, fixedNow), isFalse);
+    expect(
+      nextUpcomingBoundary([
+        booking,
+      ], fixedNow.subtract(const Duration(seconds: 1))),
+      fixedNow,
+    );
+    expect(nextUpcomingBoundary([booking], fixedNow), isNull);
+  });
+
   test('rótulos de estado, medio de pago y estado de pago del cliente web', () {
     expect(bookingStatusLabel('pending_payment'), 'Pendiente de pago');
     expect(bookingStatusLabel('confirmed'), 'Confirmada');
     expect(bookingStatusLabel('checked_in'), 'En cancha');
     expect(bookingStatusLabel('completed'), 'Completada');
     expect(bookingStatusLabel('cancelled'), 'Cancelada');
-    expect(bookingStatusLabel('expired'), 'Pendiente');
+    expect(bookingStatusLabel('expired'), 'Vencida');
     expect(bookingStatusLabel('no_show'), 'No asistió');
     expect(bookingStatusLabel('otro'), 'otro');
 

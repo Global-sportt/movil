@@ -25,6 +25,8 @@ Json bookingJson({
   bool extensions = true,
   String? spaceName = 'Cancha Norte',
   String? establishmentName = 'Sede Norte',
+  String? establishmentSlug,
+  String? spaceSlug,
   String? timezone = 'America/Bogota',
   String? paymentStatus = 'paid',
 }) => {
@@ -48,8 +50,10 @@ Json bookingJson({
       'id': 'est-1',
       'name': establishmentName,
       'timezone': timezone,
+      'slug': ?establishmentSlug,
     },
-  if (extensions) 'space': {'id': 'space-1', 'name': spaceName},
+  if (extensions)
+    'space': {'id': 'space-1', 'name': spaceName, 'slug': ?spaceSlug},
   'paymentStatus': ?paymentStatus,
 };
 
@@ -105,3 +109,8 @@ class FakeSession extends SessionViewModel {
     return (await handler(path, params)) as T;
   }
 }
+
+Json expiredPendingBookingJson() => {
+  ...bookingJson(status: 'pending_payment', paymentMethod: 'card'),
+  'expiresAt': fixedNow.toIso8601String(),
+};

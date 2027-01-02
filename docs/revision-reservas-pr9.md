@@ -21,7 +21,7 @@ Referencia: https://github.com/Global-sportt/movil/pull/9 (feature/movil-reserva
 
 ## Dependencias y límites
 
-- [Instrucciones de transferencia de API](https://app.clickup.com/t/17tj301mvaq): corrección en rama `fix/pagos-reservas-movil`, preservando titularidad, snapshot y rechazos de estados terminales. La llave no se añade al listado ni al detalle.
+- [Instrucciones de transferencia de API](https://app.clickup.com/t/17tj301mvaq): corrección en [API PR 97](https://github.com/Global-sportt/api/pull/97), rama `fix/pagos-reservas-movil`, preservando titularidad, snapshot y rechazos de estados terminales. La llave no se añade al listado ni al detalle.
 - [Bloqueo de ocho minutos](https://app.clickup.com/t/17tj301mvb1): la API complementaria limita nuevas reservas y adapta holds existentes; retira los vencidos al insertar una reserva que los solapa, sin esperar al temporizador. Se conserva la fila `expired` como evidencia para idempotencia y conciliación tardía, porque borrar en cascada destruiría registros de pago. No se presenta como un borrado físico terminado.
 - El inicio del checkout se serializa por reserva y revalida estado y vencimiento después del bloqueo y de la llamada al proveedor. La integración de pasarela no expone caducidad/cancelación de sesiones alojadas. El bloqueo de botones y el rechazo de confirmaciones tardías no prueban que un checkout ya abierto deje de cobrar: se necesita contrato/documentación del proveedor y evidencia sandbox. No se habilita débito automático.
 - [Cuenta regresiva del portal](https://app.clickup.com/t/17tj301mve1) pertenece al cliente web y no está incluida en el PR móvil.

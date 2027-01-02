@@ -77,6 +77,7 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
   bool _refreshPending = false;
   bool _countdownActive = false;
   bool _dropInitial = false;
+  bool _detailUnavailable = false;
   bool _copied = false;
   String? _notice;
 
@@ -386,13 +387,21 @@ class _BookingPaymentPageState extends ConsumerState<BookingPaymentPage>
     final unavailable =
         error is Failure &&
         (error.status == 401 || error.status == 403 || error.status == 404);
+    // A definitive rejection remains authoritative through later network
+    // errors/loading. Only a fresh successful detail can restore the booking.
+    if (unavailable) {
+      _detailUnavailable = true;
+    } else if (!detail.isLoading && !detail.hasError && detail.hasValue) {
+      _detailUnavailable = false;
+    }
     final providerBooking =
-        unavailable || (_dropInitial && (detail.isLoading || detail.hasError))
+        _detailUnavailable ||
+            (_dropInitial && (detail.isLoading || detail.hasError))
         ? null
         : detail.value;
     final booking =
         providerBooking ??
-        (_dropInitial || unavailable ? null : widget.initial);
+        (_dropInitial || _detailUnavailable ? null : widget.initial);
     final loadError = detail.hasError
         ? bookingErrorMessage(detail.error)
         : null;

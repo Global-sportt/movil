@@ -705,4 +705,35 @@ void main() {
     expect(find.text('Copiar llave'), findsNothing);
     expect(find.text('Esa reserva ya no está disponible.'), findsOneWidget);
   });
+  for (final method in ['cash', 'transfer']) {
+    testWidgets('un 404 seguido de fallo de red no restaura el pago $method', (
+      tester,
+    ) async {
+      final detail = paymentBookingJson(
+        paymentMethod: method,
+        status: 'confirmed',
+      );
+      final backend = PaymentBackend(detail)
+        ..instructions = transferInstructionsJson();
+      await _pumpPayment(
+        tester,
+        session: _session(backend),
+        initial: MyBooking.fromJson(detail),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BookingPaymentPage)),
+      );
+      backend.detailError = const Failure(Problem.http, 404);
+      container.invalidate(myBookingDetailProvider(paymentBookingId));
+      await tester.pumpAndSettle();
+      expect(find.text(detail['publicCode'] as String), findsNothing);
+      backend.detailError = const Failure(Problem.connection);
+      await tapVisible(tester, 'Reintentar');
+      expect(find.text(detail['publicCode'] as String), findsNothing);
+      expect(find.text('Copiar llave'), findsNothing);
+      expect(find.text('Valor a pagar'), findsNothing);
+      await tapVisible(tester, 'Reintentar');
+      expect(find.text(detail['publicCode'] as String), findsOneWidget);
+    });
+  }
 }
